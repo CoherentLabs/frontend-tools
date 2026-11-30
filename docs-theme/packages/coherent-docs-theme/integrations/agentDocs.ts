@@ -78,6 +78,8 @@ export interface Page {
   /** The site name (og:site_name). */
   siteName?: string | undefined;
   markdown: string;
+  /** The text of the page's link cards (each card, and its title), so card grids stay out of search. */
+  linkCards?: string[] | undefined;
 }
 
 export interface Section {
@@ -93,9 +95,9 @@ export interface Section {
 // ---------------------------------------------------------------------------
 
 /**
- * Shrinks a table without losing facts: drops columns that are almost always
- * empty or are web-usage statistics, and merges consecutive rows whose other
- * cells are identical (support tables list hundreds of `x | Yes | -` rows).
+ * Shrinks a table without losing facts: drops columns that are empty or are
+ * web-usage statistics, and merges consecutive rows whose other cells are
+ * identical (support tables list hundreds of `x | Yes | -` rows).
  */
 function compactTable(rows: string[][]): string {
   const [header = [], ...data] = rows;
@@ -103,9 +105,9 @@ function compactTable(rows: string[][]): string {
   const keep = Array.from({ length: width }, (_, col) => {
     if (col === 0 || !data.length) return true;
     const cells = data.map((r) => r[col] ?? "-");
-    const empty = cells.filter((c) => c === "-").length / cells.length;
+    const empty = cells.every((c) => c === "-");
     const stats = cells.filter((c) => /^([\d.]+%|N\/A|-)$/.test(c)).length / cells.length;
-    return empty < 0.9 && !(stats > 0.8 && /occurrence|usage|statistic/i.test(header[col] ?? ""));
+    return !empty && !(stats > 0.8 && /occurrence|usage|statistic/i.test(header[col] ?? ""));
   });
   const project = (r: string[]) => {
     const cells = keep.flatMap((k, i) => (k ? [r[i] ?? "-"] : []));
@@ -146,6 +148,20 @@ const classes = (node: Element) => {
   return Array.isArray(c) ? c.map(String) : [];
 };
 
+/** A tab set's own elements with that role, in order: not those of tab sets nested in its panels. */
+function ownByRole(tabSet: Element, role: string): Element[] {
+  const found: Element[] = [];
+  const visit = (node: Element) => {
+    for (const child of node.children) {
+      if (child.type !== "element") continue;
+      if (child.properties.role === role) found.push(child);
+      else if (child.tagName !== "starlight-tabs") visit(child);
+    }
+  };
+  visit(tabSet);
+  return found;
+}
+
 /** Rewrites a Starlight page's markup into plain HTML that converts to markdown without losing content. */
 function simplify(node: Element): ElementContent[] | undefined {
   const cls = classes(node);
@@ -164,8 +180,8 @@ function simplify(node: Element): ElementContent[] | undefined {
   if (cls.includes("sl-heading-wrapper")) return node.children;
   if (cls.includes("starlight-aside__title")) return [label(toText(node).trim() + ":")];
   if (node.tagName === "starlight-tabs") {
-    const tabs = selectAll('[role="tab"]', node);
-    const panels = selectAll('[role="tabpanel"]', node);
+    const tabs = ownByRole(node, "tab");
+    const panels = ownByRole(node, "tabpanel");
     return panels.flatMap((panel, i) => [label(toText(tabs[i] ?? panel).trim() + ":"), ...panel.children]);
   }
   if (node.tagName === "details") {
@@ -186,10 +202,15 @@ function rewrite(parent: Parent): void {
     // Markup comments (Astro leaves <!--astro:end--> markers); code samples keep theirs, as text.
     if (child.type === "comment") continue;
     const replaced = child.type === "element" ? simplify(child) : undefined;
-    for (const node of replaced ?? [child]) {
-      if (node.type === "element" && node.tagName !== "pre") rewrite(node);
-      out.push(node as never);
+    if (replaced) {
+      // What a replacement brings up (a tab panel's content, nested tabs) is rewritten like any other node.
+      const holder: Parent = { type: "root", children: replaced as never };
+      rewrite(holder);
+      out.push(...(holder.children as never[]));
+      continue;
     }
+    if (child.type === "element" && child.tagName !== "pre") rewrite(child);
+    out.push(child as never);
   }
   parent.children = out;
 }
@@ -244,25 +265,66 @@ export interface PageSelectors {
 
 const STARLIGHT_SELECTORS = { contentSelector: ".sl-markdown-content", titleSelector: "h1#_top" };
 
+/** The backticks opening or closing a fenced code block on this line, if any. */
+const fenceTicks = (line: string) => /^\s*(`{3,})/.exec(line)?.[1];
+
+/** Applies `fn` to the Markdown outside fenced code blocks; code samples keep every character. */
+function outsideCode(markdown: string, fn: (text: string) => string): string {
+  const parts: string[] = [];
+  let text: string[] = [];
+  let code: string[] = [];
+  let fence = "";
+  const endText = () => {
+    if (text.length) parts.push(fn(text.join("\n")));
+    text = [];
+  };
+  for (const line of markdown.split("\n")) {
+    const ticks = fenceTicks(line);
+    if (!fence) {
+      if (!ticks) {
+        text.push(line);
+        continue;
+      }
+      endText();
+      fence = ticks;
+      code = [line];
+    } else {
+      code.push(line);
+      if (ticks && ticks.length >= fence.length && !line.trim().slice(ticks.length)) {
+        parts.push(code.join("\n"));
+        code = [];
+        fence = "";
+      }
+    }
+  }
+  if (code.length) parts.push(code.join("\n"));
+  endText();
+  return parts.join("\n");
+}
+
 export function extractPage(url: string, html: string, selectors: PageSelectors = {}): Page | null {
   const { contentSelector, titleSelector } = { ...STARLIGHT_SELECTORS, ...selectors };
   const tree: Root = fromHtml(html);
   const content = select(contentSelector, tree);
   if (!content) return null;
   const title = select(titleSelector, tree) ?? select("title", tree);
+  const linkCards = selectAll(".sl-link-card, .sl-link-card .title, .card-grid .card, .card-grid .card .title", content)
+    .map((node) => cardText(toText(node)))
+    .filter(Boolean);
 
   rewrite(content);
-  const markdown = toMarkdown(toMdast({ type: "root", children: content.children }, { handlers }), markdownOptions)
-    // "**Note:**" and its text on one line
-    .replace(/^(\*\*[^*\n]+:\*\*)\n\n(?![`#|\-\d])/gm, "$1 ")
-    // Loose lists come out with a blank line between items
-    .replace(/^(\s*(?:[-*]|\d+\.) .*)\n\n(?=\s*(?:[-*]|\d+\.) )/gm, "$1\n")
-    .replace(/\[\]\([^)]*\)/g, "")
-    .replace(/[ \t]+$/gm, "")
-    .replace(/\n{3,}/g, "\n\n")
-    // A bare "---" line (in a code sample) would split the chunk
-    .replace(/^---$/gm, "--- ")
-    .trim();
+  const converted = toMarkdown(toMdast({ type: "root", children: content.children }, { handlers }), markdownOptions);
+  const markdown = outsideCode(converted, (text) =>
+    text
+      // "**Note:**" and its text on one line
+      .replace(/^(\*\*[^*\n]+:\*\*)\n\n(?![`#|\-\d])/gm, "$1 ")
+      // Loose lists come out with a blank line between items
+      .replace(/^(\s*(?:[-*]|\d+\.) .*)\n\n(?=\s*(?:[-*]|\d+\.) )/gm, "$1\n")
+      // Empty links (anchors that lost their text); inline code keeps its `[](…)` (a C++ lambda)
+      .replace(/(`+)[^`]*?\1|\[\]\([^)]*\)/g, (match) => (match.startsWith("`") ? match : ""))
+      .replace(/[ \t]+$/gm, "")
+      .replace(/\n{3,}/g, "\n\n")
+  ).trim();
 
   const meta = (selector: string) => {
     const value = select(selector, tree)?.properties.content;
@@ -274,6 +336,7 @@ export function extractPage(url: string, html: string, selectors: PageSelectors 
     description: meta('meta[name="description"]'),
     siteName: meta('meta[property="og:site_name"]'),
     markdown,
+    ...(linkCards.length ? { linkCards } : {}),
   };
 }
 
@@ -307,16 +370,24 @@ export function splitSections(page: Page): Section[] {
       merged.push(section);
     }
   }
-  return merged.filter((section) => !isLinkList(section.body));
+  const cards = new Set(page.linkCards ?? []);
+  return merged.filter((section) => !isLinkList(section.body, cards));
 }
 
 /**
- * Section landing pages are a grid of page titles (the card links lose their
- * targets in conversion) - nothing a search should return.
+ * Section landing pages are a grid of link cards (the card links lose their
+ * targets in conversion) - nothing a search should return. Only sections made
+ * of the page's link cards count: a plain short list is content.
  */
-function isLinkList(body: string): boolean {
-  const lines = body.split(/\n+/).map((l) => l.replace(/^\s*- /, "").trim()).filter(Boolean);
-  return lines.length >= 3 && lines.every((l) => l.length < 60 && !/[.:;!?`|]/.test(l));
+function isLinkList(body: string, cards: Set<string>): boolean {
+  if (!cards.size) return false;
+  const lines = body.split(/\n+/).map((l) => cardText(l.replace(/^\s*- /, ""))).filter(Boolean);
+  return lines.length > 0 && lines.every((l) => cards.has(l));
+}
+
+/** Card text as plain words, so a card's HTML text and its Markdown line compare equal (Markdown escapes `*`, `_`, `[`…). */
+function cardText(text: string): string {
+  return text.replace(/\\(?=[^\s\w])/g, "").replace(/[*_`[\]<>]/g, "").replace(/\s+/g, " ").trim();
 }
 
 /** The fence still open after `text`, given the one open before it: a fence closes only with at least as many backticks. */
@@ -353,7 +424,9 @@ export function chunkBody(body: string): string[] {
   }
 
   for (const para of paras) {
-    const isTable = !para.startsWith("```") && para.includes(" | ") && para.includes("\n");
+    // A table is rows of cells: every line has a cell separator (prose can mention `A | B`).
+    const lines = para.split("\n");
+    const isTable = !para.startsWith("```") && lines.length > 1 && lines.every((l) => l.includes(" | "));
     if (isTable && para.length > MAX_CHUNK_CHARS) {
       const [header = "", ...rows] = para.split("\n");
       let table = header;
@@ -396,7 +469,9 @@ export function renderHostedDocs(pages: Page[]): string {
     const heading = section.heading === section.pageTitle ? section.pageTitle : `${section.pageTitle}: ${section.heading}`;
     const parts = chunkBody(section.body);
     parts.forEach((part, i) => {
-      out.push("", "---", `[SOURCE: ${source}]`, `## ${heading}${parts.length > 1 ? ` (${i + 1}/${parts.length})` : ""}`, "", part);
+      // A bare "---" line (in a code sample) would read as the next section's separator.
+      const text = part.replace(/^---$/gm, "--- ");
+      out.push("", "---", `[SOURCE: ${source}]`, `## ${heading}${parts.length > 1 ? ` (${i + 1}/${parts.length})` : ""}`, "", text);
     });
   }
   return out.join("\n") + "\n";
@@ -423,9 +498,11 @@ function describe(page: Page, siteDescription?: string): string {
  * anchor ids search uses.
  */
 export function renderPageMarkdown(page: Page, base?: string): string {
-  const body = page.markdown.replace(
-    /^(#{2,6}) (.+?)(?: \{#[^}]*\})?$/gm,
-    (_, hashes: string, text: string) => `${"#".repeat(Math.max(2, hashes.length - 1))} ${text}`
+  const body = outsideCode(page.markdown, (text) =>
+    text.replace(
+      /^(#{2,6}) (.+?)(?: \{#[^}]*\})?$/gm,
+      (_, hashes: string, heading: string) => `${"#".repeat(Math.max(2, hashes.length - 1))} ${heading}`
+    )
   );
   return [
     `# ${page.title}`,
@@ -637,6 +714,20 @@ export function renderAiCatalog(pages: Page[], skills: Skill[], base: string, op
 
 /** True when the URL is a host's root: where agents look for .well-known files. */
 export const isHostRoot = (base: string) => new URL(base).pathname === "/";
+
+/**
+ * Whether a build writes .well-known/ai-catalog.json, so pages link to it only then: on `astro build`,
+ * with an absolute base (`agentDocs.base`, or the config's `site` + `base`) at the host's root,
+ * and with the skill and catalog on.
+ * @internal Used by the theme plugin; not part of the integration's API.
+ */
+export function writesAiCatalog(opts: { build: boolean; site?: string | URL | undefined; base?: string | undefined; agentDocs?: boolean | AgentDocsOptions | undefined }): boolean {
+  if (!opts.build || opts.agentDocs === false) return false;
+  const options = typeof opts.agentDocs === "object" ? opts.agentDocs : {};
+  if (options.skill === false || options.catalog === false) return false;
+  const base = options.base ?? (opts.site ? new URL(opts.base ?? "/", opts.site).href : undefined);
+  return !!base && isHostRoot(base);
+}
 
 export interface ExportOptions extends PageSelectors {
   /** The built site: the folder holding index.html files. */

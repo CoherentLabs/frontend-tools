@@ -1,7 +1,7 @@
 ---
 import DefaultHead from '@astrojs/starlight/components/Head.astro';
 import getThemeConfig from '../internal/themeConfig';
-import { buildStructuredData, toScriptJson } from '../internal/structuredData';
+import { buildStructuredData, siteRoot, toScriptJson } from '../internal/structuredData';
 
 const { webMcp = true, structuredData = true } = getThemeConfig();
 
@@ -40,7 +40,7 @@ const jsonLd = structuredData && Astro.site && routeData?.entry?.data && !isNotF
     ? toScriptJson(buildStructuredData(
         {
             url: new URL(Astro.url.pathname, Astro.site).href,
-            root: new URL(import.meta.env.BASE_URL, Astro.site).href,
+            root: siteRoot(import.meta.env.BASE_URL, Astro.site),
             siteTitle: formatLabel(routeData.siteTitle ?? ''),
             title: formatLabel(routeData.entry.data.title ?? ''),
             description: routeData.entry.data.description ? formatLabel(routeData.entry.data.description) : undefined,

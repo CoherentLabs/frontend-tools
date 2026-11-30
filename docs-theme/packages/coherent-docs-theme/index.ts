@@ -14,7 +14,7 @@ import { remarkFixAbsoluteLinks } from './remark-directives/fixAbsoluteLinks';
 import remarkCustomHeaderId from 'remark-custom-header-id';
 import { getNavLinks } from './internal/siteRegistry';
 import devPagefindPlugin from './internal/devPagefindPlugin';
-import agentDocs, { AI_CATALOG_FILE } from './integrations/agentDocs';
+import agentDocs, { AI_CATALOG_FILE, writesAiCatalog } from './integrations/agentDocs';
 import robotsTxt from './integrations/robotsTxt';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -96,9 +96,13 @@ export default function coherentThemePlugin(options: CoherentThemeOptions = { do
         const skillOptions = agentDocsOptions.skill === false
           ? false
           : { mcp: !/prysm/i.test(options.documentation), ...agentDocsOptions.skill };
-        // .well-known files only work at the host's root.
-        const atHostRoot = (astroConfig.base ?? '/').replace(/\/+$/, '') === '';
-        const hasCatalog = options.agentDocs !== false && skillOptions !== false && agentDocsOptions.catalog !== false && atHostRoot;
+        // Link the AI catalog only when this build writes it (a build, with an absolute base at the host's root).
+        const hasCatalog = writesAiCatalog({
+          build: command === 'build',
+          site: astroConfig.site,
+          base: astroConfig.base,
+          agentDocs: options.agentDocs === false ? false : { ...agentDocsOptions, skill: skillOptions },
+        });
 
         // WebMCP's tools read the agent docs files, so they go with them. The Head override renders
         // the script (in dev too), so the integration doesn't inject it again.

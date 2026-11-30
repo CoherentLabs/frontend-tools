@@ -21,6 +21,11 @@ export interface StructuredDataOptions {
 
 export const DEFAULT_PUBLISHER: Publisher = { name: "Coherent Labs", url: "https://coherent-labs.com" };
 
+/** The site's absolute root URL, ending in `/`. Astro's `BASE_URL` can lack the slash (`/cpp-gameface`). */
+export const siteRoot = (base: string, site: string | URL) => new URL(base.replace(/\/?$/, "/"), site).href;
+
+const withSlash = (url: string) => url.replace(/\/?$/, "/");
+
 interface SidebarEntry {
     type: "link" | "group";
     label: string;
@@ -73,7 +78,7 @@ export function buildStructuredData(page: PageInfo, options: StructuredDataOptio
         publisher: { "@id": organization["@id"] },
     };
 
-    if (page.url === page.root) {
+    if (withSlash(page.url) === withSlash(page.root)) {
         return {
             "@context": "https://schema.org",
             "@graph": [{ ...website, ...(page.description ? { description: page.description } : {}) }, organization],
