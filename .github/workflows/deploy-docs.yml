@@ -1,0 +1,61 @@
+# Builds the documentation (docs/) from a chosen branch and publishes it to the gh-pages branch.
+# Run it by hand: Actions > Deploy docs > Run workflow.
+
+name: Deploy docs
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Branch (or tag, or commit) to build the documentation from"
+        required: true
+        default: "master"
+      local-theme:
+        description: "Use docs-theme from that branch instead of the published npm package (for theme changes not published yet)"
+        type: boolean
+        default: false
+
+# One docs deploy at a time: each one replaces the gh-pages branch.
+# The deploy job in publish.yml uses the same group, so the two queue up.
+concurrency:
+  group: deploy-docs
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+        with:
+          ref: ${{ inputs.branch }}
+
+      - uses: actions/setup-node@v3
+        with:
+          node-version: "20.10.0"
+
+      - name: Use the docs theme from the branch
+        if: ${{ inputs.local-theme }}
+        run: |
+          cd docs-theme/packages/coherent-docs-theme
+          npm pack --pack-destination "$RUNNER_TEMP"
+          cd "$GITHUB_WORKSPACE/docs"
+          npm pkg set "dependencies.coherent-docs-theme=file:$(ls "$RUNNER_TEMP"/coherent-docs-theme-*.tgz)"
+
+      - name: Install modules
+        working-directory: ./docs
+        run: npm i
+
+      - name: Get the built commit
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy to gh-pages branch
+        working-directory: ./docs
+        env:
+          TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+          WORKSPACE_DIR: "${{ github.workspace }}"
+          GITHUB_SHA: "${{ steps.commit.outputs.sha }}"
+        run: npm run deploy-gh-pages
