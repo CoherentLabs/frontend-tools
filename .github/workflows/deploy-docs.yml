@@ -16,6 +16,7 @@ on:
         default: false
 
 # One docs deploy at a time: each one replaces the gh-pages branch.
+# The deploy job in publish.yml uses the same group, so the two queue up.
 concurrency:
   group: deploy-docs
   cancel-in-progress: false

@@ -36,8 +36,9 @@ jobs:
     # The docs install coherent-docs-theme from npm, so they wait for this push's packages to be published.
     needs: build
     runs-on: ubuntu-latest
+    # Same group as deploy-docs.yml: both push to gh-pages.
     concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}
+      group: deploy-docs
     steps:
       - uses: actions/checkout@v3
 

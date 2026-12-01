@@ -308,7 +308,11 @@ export function extractPage(url: string, html: string, selectors: PageSelectors 
   const content = select(contentSelector, tree);
   if (!content) return null;
   const title = select(titleSelector, tree) ?? select("title", tree);
-  const linkCards = selectAll(".sl-link-card, .sl-link-card .title, .card-grid .card, .card-grid .card .title", content)
+  // A card becomes several Markdown lines (title, text, button), so each part is collected too.
+  const linkCards = selectAll(
+    ".sl-link-card, .sl-link-card .title, .card-grid .card, .card-grid .card .title, .card-grid .card .body, .card-grid .card .body > *, .card-grid .card .body li",
+    content
+  )
     .map((node) => cardText(toText(node)))
     .filter(Boolean);
 

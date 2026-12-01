@@ -43,3 +43,9 @@ Feature: Agent docs export
     Given a paragraph longer than one chunk that contains "FLAG_A | FLAG_B"
     When it is chunked for llms-full.txt
     Then no chunk repeats the paragraph's first line as a table header
+
+  @manual
+  Scenario: A section made of a card grid is left out of llms-full.txt
+    Given a page section that is only a grid of cards, each with a title, text and a button
+    When the page is split into sections for llms-full.txt
+    Then that section is not in llms-full.txt
