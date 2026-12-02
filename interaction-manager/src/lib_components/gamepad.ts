@@ -8,13 +8,13 @@ import IM, { GamepadFunction } from '../utils/global-object';
 import Actions from './actions';
 
 const AXIS_THRESHOLD = 0.9;
-const ACTION_TYPES = ['press', 'hold'] as const;
+const ACTION_TYPES = ['press', 'hold', 'release'] as const;
 
 export type GamepadEventType = typeof ACTION_TYPES[number];
 
 type ButtonGamepadOptions = {
     actions: ButtonInput[],
-    type?: 'hold' | 'press',
+    type?: 'hold' | 'press' | 'release',
     callback: ((buttons: GamepadButton[]) => void) | string
 };
 
