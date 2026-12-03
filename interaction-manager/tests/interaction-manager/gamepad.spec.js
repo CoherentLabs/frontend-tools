@@ -263,3 +263,281 @@ describe('Gamepad', () => {
         });
     });
 });
+
+// Gamepad polling runs every 200ms - wait long enough for several polls to happen
+const SEVERAL_POLLS = 700;
+
+/**
+ * Sets window[counterName] to 0 and registers a gamepad action that increments it
+ */
+const registerCounter = (type, buttons, counterName) => gf.executeScript((type, buttons, counterName) => {
+    window[counterName] = 0;
+    interactionManager.gamepad.on({ actions: buttons, type, callback: () => { window[counterName] += 1; } });
+}, type, buttons, counterName);
+
+describe('Gamepad press and release actions', () => {
+    before(async () => {
+        await gf.navigate('http://localhost:54321/tests/');
+        await gf.executeScript(() => interactionManager.gamepad.enabled = true);
+    });
+
+    beforeEach(async () => {
+        await gf.connectGamepad('test-gamepad');
+    });
+
+    afterEach(async () => {
+        const gamepad = gf.getGamepad('test-gamepad');
+        if (gamepad.pressedKeys.size) await gamepad.release([...gamepad.pressedKeys]);
+        // Let the let-go be polled before removing the actions so nothing leaks into the next test
+        await gf.sleep(SEVERAL_POLLS);
+
+        await gf.executeScript(() => {
+            [..._IM.gamepadFunctions].forEach(gpFunc => interactionManager.gamepad.off(gpFunc.actions));
+        });
+        await gf.disconnectGamepad('test-gamepad');
+    });
+
+    it('Press fires once when the buttons go down', async () => {
+        await registerCounter('press', registeredGamepadButtons, 'pressCount');
+
+        const gamepad = gf.getGamepad('test-gamepad');
+        await gamepad.hold(registeredGamepadButtons);
+
+        await gf.retryIfFails(async () => {
+            assert.equal(await gf.executeScript(() => window.pressCount), 1);
+        });
+
+        await gf.sleep(SEVERAL_POLLS);
+        assert.equal(await gf.executeScript(() => window.pressCount), 1, 'press callback ran again while the buttons stayed held');
+    });
+
+    it('Press does not fire when the buttons are let go', async () => {
+        await registerCounter('press', registeredGamepadButtons, 'pressCount');
+
+        const gamepad = gf.getGamepad('test-gamepad');
+        await gamepad.hold(registeredGamepadButtons);
+
+        await gf.retryIfFails(async () => {
+            assert.equal(await gf.executeScript(() => window.pressCount), 1, 'press callback has not run while the buttons are held');
+        });
+
+        await gamepad.release(registeredGamepadButtons);
+        await gf.sleep(SEVERAL_POLLS);
+
+        assert.equal(await gf.executeScript(() => window.pressCount), 1, 'press callback ran again when the buttons were let go');
+    });
+
+    it('Release does not fire while the buttons are held', async () => {
+        await registerCounter('release', registeredGamepadButtons, 'releaseCount');
+
+        const gamepad = gf.getGamepad('test-gamepad');
+        await gamepad.hold(registeredGamepadButtons);
+        await gf.sleep(SEVERAL_POLLS);
+
+        assert.equal(await gf.executeScript(() => window.releaseCount), 0, 'release callback ran while the buttons are held');
+    });
+
+    it('Release fires once when the buttons are let go', async () => {
+        await registerCounter('release', registeredGamepadButtons, 'releaseCount');
+
+        const gamepad = gf.getGamepad('test-gamepad');
+        await gamepad.hold(registeredGamepadButtons);
+        await gf.sleep(SEVERAL_POLLS);
+
+        await gamepad.release(registeredGamepadButtons);
+        await gf.sleep(SEVERAL_POLLS);
+
+        assert.equal(await gf.executeScript(() => window.releaseCount), 1);
+    });
+
+    it('Release fires only after the last button of the combination is let go', async () => {
+        await registerCounter('release', registeredGamepadButtons, 'releaseCount');
+
+        const gamepad = gf.getGamepad('test-gamepad');
+        await gamepad.hold(registeredGamepadButtons);
+        await gf.sleep(SEVERAL_POLLS);
+
+        await gamepad.release(1);
+        await gf.sleep(SEVERAL_POLLS);
+        assert.equal(await gf.executeScript(() => window.releaseCount), 0, 'release callback ran before the last button was let go');
+
+        await gamepad.release(0);
+        await gf.sleep(SEVERAL_POLLS);
+        assert.equal(await gf.executeScript(() => window.releaseCount), 1, 'release callback did not run once after the last button was let go');
+    });
+
+    it('Release callback receives the buttons that were held', async () => {
+        await gf.executeScript((buttons) => {
+            window.releaseCalls = [];
+            interactionManager.gamepad.on({
+                actions: buttons,
+                type: 'release',
+                callback: (receivedButtons) => {
+                    const pad = navigator.getGamepads().find(gp => gp && gp.id === 'test-gamepad');
+                    const stillHeld = buttons.some(button => pad.buttons[button].pressed);
+                    window.releaseCalls.push({ stillHeld, buttonCount: receivedButtons.length });
+                },
+            });
+        }, registeredGamepadButtons);
+
+        const gamepad = gf.getGamepad('test-gamepad');
+        await gamepad.hold(registeredGamepadButtons);
+        await gf.sleep(SEVERAL_POLLS);
+
+        await gamepad.release(registeredGamepadButtons);
+
+        await gf.retryIfFails(async () => {
+            const releaseCalls = await gf.executeScript(() => window.releaseCalls);
+            const callAfterLetGo = releaseCalls.find(call => !call.stillHeld);
+            assert.strictEqual(callAfterLetGo && callAfterLetGo.buttonCount, 2, 'release callback did not receive 2 buttons after the buttons were let go');
+        });
+    });
+
+    it('Two press actions matched at the same time both fire', async () => {
+        await registerCounter('press', [0], 'singlePressCount');
+        await registerCounter('press', [0, 1], 'comboPressCount');
+
+        const gamepad = gf.getGamepad('test-gamepad');
+        await gamepad.hold(registeredGamepadButtons);
+
+        await gf.retryIfFails(async () => {
+            const { singlePressCount, comboPressCount } = await gf.executeScript(() => ({
+                singlePressCount: window.singlePressCount,
+                comboPressCount: window.comboPressCount,
+            }));
+            assert.strictEqual(singlePressCount, 1, `press callback for button 0 has not run (count: ${singlePressCount})`);
+            assert.strictEqual(comboPressCount, 1, `press callback for buttons 0 and 1 has not run (count: ${comboPressCount})`);
+        });
+    });
+
+    it('Release cannot be used with a joystick', async () => {
+        const joystickActions = await gf.executeScript(() => {
+            interactionManager.gamepad.on({ actions: ['left.joystick'], type: 'release', callback: () => { } });
+
+            return _IM.gamepadFunctions
+                .filter(gpFunc => gpFunc.actions.includes('left.joystick'))
+                .map(gpFunc => gpFunc.type);
+        });
+
+        assert.deepStrictEqual(joystickActions, [], 'a gamepad action was registered for the left joystick');
+    });
+
+    it('Release does not fire after its action is removed while the buttons are held', async () => {
+        await registerCounter('release', registeredGamepadButtons, 'releaseCount');
+
+        const gamepad = gf.getGamepad('test-gamepad');
+        await gamepad.hold(registeredGamepadButtons);
+        // Let the poll see the whole combination held
+        await gf.sleep(SEVERAL_POLLS);
+
+        await gf.executeScript((buttons) => interactionManager.gamepad.off(buttons), registeredGamepadButtons);
+
+        await gamepad.release(registeredGamepadButtons);
+        await gf.sleep(SEVERAL_POLLS);
+
+        assert.equal(await gf.executeScript(() => window.releaseCount), 0, 'removed release callback ran when the buttons were let go');
+    });
+
+    it('Release fires when the gamepad is disabled while the buttons are held', async () => {
+        await registerCounter('release', registeredGamepadButtons, 'releaseCount');
+
+        const gamepad = gf.getGamepad('test-gamepad');
+        await gamepad.hold(registeredGamepadButtons);
+        // Let the poll see the whole combination held
+        await gf.sleep(SEVERAL_POLLS);
+
+        try {
+            // Disabling must fire the pending release synchronously, so read the count in the same script
+            const releaseCount = await gf.executeScript(() => {
+                interactionManager.gamepad.enabled = false;
+                return window.releaseCount;
+            });
+
+            assert.equal(releaseCount, 1, `release callback ran ${releaseCount} times instead of once when the gamepad was disabled while the buttons were held`);
+        } finally {
+            // Later tests expect the gamepad to be enabled
+            await gf.executeScript(() => interactionManager.gamepad.enabled = true);
+        }
+    });
+
+    it('Release fires when the gamepad is disconnected while the buttons are held', async () => {
+        await registerCounter('release', registeredGamepadButtons, 'releaseCount');
+
+        const gamepad = gf.getGamepad('test-gamepad');
+        await gamepad.hold(registeredGamepadButtons);
+        // Let the poll see the whole combination held
+        await gf.sleep(SEVERAL_POLLS);
+
+        await gf.disconnectGamepad('test-gamepad');
+
+        try {
+            await gf.sleep(SEVERAL_POLLS);
+
+            const releaseCount = await gf.executeScript(() => window.releaseCount);
+            assert.equal(releaseCount, 1, `release callback ran ${releaseCount} times instead of once when the gamepad was disconnected while the buttons were held`);
+        } finally {
+            // afterEach releases and disconnects 'test-gamepad', so it has to be connected again
+            await gf.connectGamepad('test-gamepad');
+        }
+    });
+
+    it('Release fires once when another release callback disables the gamepad', async () => {
+        // Registered first, so its release is handled first when both buttons are let go
+        await gf.executeScript(() => {
+            interactionManager.gamepad.on({ actions: [0], type: 'release', callback: () => { interactionManager.gamepad.enabled = false; } });
+        });
+        await registerCounter('release', [1], 'releaseCount');
+
+        const gamepad = gf.getGamepad('test-gamepad');
+        await gamepad.hold(registeredGamepadButtons);
+        // Let the poll see both buttons held
+        await gf.sleep(SEVERAL_POLLS);
+
+        try {
+            await gamepad.release(registeredGamepadButtons);
+            await gf.sleep(SEVERAL_POLLS);
+
+            const releaseCount = await gf.executeScript(() => window.releaseCount);
+            assert.equal(releaseCount, 1, `release callback for button 1 ran ${releaseCount} times instead of once`);
+        } finally {
+            // Later tests expect the gamepad to be enabled
+            await gf.executeScript(() => interactionManager.gamepad.enabled = true);
+        }
+    });
+
+    it('Gamepad stops polling when a release callback throws while it is disabled', async () => {
+        await gf.executeScript((buttons) => {
+            interactionManager.gamepad.on({ actions: buttons, type: 'release', callback: () => { throw new Error('release callback error'); } });
+        }, registeredGamepadButtons);
+        await registerCounter('press', [2], 'pressCount');
+
+        const gamepad = gf.getGamepad('test-gamepad');
+        await gamepad.hold(registeredGamepadButtons);
+        // Let the poll see the whole combination held
+        await gf.sleep(SEVERAL_POLLS);
+
+        try {
+            const disableError = await gf.executeScript(() => {
+                try {
+                    interactionManager.gamepad.enabled = false;
+                    return null;
+                } catch (error) {
+                    return error.message;
+                }
+            });
+            assert.equal(disableError, 'release callback error', 'the release callback did not run when the gamepad was disabled');
+
+            await gamepad.hold([2]);
+            await gf.sleep(SEVERAL_POLLS);
+
+            const pressCount = await gf.executeScript(() => window.pressCount);
+            assert.equal(pressCount, 0, `press callback ran ${pressCount} times after the gamepad was disabled`);
+        } finally {
+            // Remove the throwing callback first: re-enabling with the buttons held would arm it again
+            await gf.executeScript((buttons) => {
+                interactionManager.gamepad.off(buttons);
+                interactionManager.gamepad.enabled = true;
+            }, registeredGamepadButtons);
+        }
+    });
+});

@@ -29,7 +29,7 @@ The `.on` call allows you to set up listeners for your gamepad actions.
 ```ts
 type ButtonGamepadOptions = {
     actions: ButtonInput[],
-    type?: 'hold' | 'press',
+    type?: 'hold' | 'press' | 'release',
     callback: ((buttons: GamepadButton[]) => void) | string
 };
 
@@ -137,17 +137,37 @@ Using an axis action in a combination with a button action will result in an err
 Type
 
 ```ts
-type type = ('press' | 'hold')
+type type = ('press' | 'hold' | 'release')
 ```
 
-The type of action to execute. 
+The type of action to execute.
 
-Choosing `press` will trigger the action once if you press and then release the button. Using `hold` on the other hand will trigger the action constantly until you release the button.
+- `press` triggers the action once when the buttons go down. Holding them doesn't trigger it again, and letting them go doesn't trigger it.
+- `hold` triggers the action constantly until you let go of the buttons.
+- `release` triggers the action once when the last button of the combination is let go. It only triggers after the whole combination has been held, and letting go of only some of its buttons doesn't trigger it. The callback receives the buttons that were held. It also triggers if the gamepad is disabled or disconnected while the combination is held.
 
 The default value for type is `hold`.
 
+```ts
+gamepad.on({
+    actions: ['face-button-down'],
+    type: 'press',
+    callback: () => console.log('Button went down'),
+});
+
+gamepad.on({
+    actions: ['face-button-down'],
+    type: 'release',
+    callback: (buttons: GamepadButton[]) => console.log(`Let go after holding ${buttons.length} button(s)`),
+});
+```
+
+:::note[4.0.0 Breaking Change]
+`press` now fires when the buttons go down. To react when they are let go, use `release`. It fires when the last button of the combination is let go, while the old `press` fired on the first released button.
+:::
+
 :::caution
-Using an axis action with a 'press' type will result in an error.
+Using an axis action with a `press` or `release` type will result in an error.
 :::
 
 #### callback
@@ -233,7 +253,7 @@ The specific callback function or action name you want to remove from the action
 
 ### Removing All Callbacks
 
-If you provide only the actions array, all callbacks registered for that action combination will be removed across all types (press, hold).
+If you provide only the actions array, all callbacks registered for that action combination will be removed across all types (press, hold, release).
 
 ```ts
 // Remove all callbacks for this action
