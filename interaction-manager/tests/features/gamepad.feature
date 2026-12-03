@@ -66,3 +66,18 @@ Feature: Gamepad press and release actions
     And buttons 0 and 1 are held
     When the gamepad is disconnected
     Then the release callback has run once
+
+  Scenario: Release fires once when another release callback disables the gamepad
+    Given a release action for button 0 whose callback disables the gamepad
+    And a release action for button 1
+    And buttons 0 and 1 are held
+    When buttons 0 and 1 are let go
+    Then the release callback for button 1 has run once
+
+  Scenario: Gamepad stops polling when a release callback throws while it is disabled
+    Given a release action for buttons 0 and 1 whose callback throws
+    And a press action for button 2
+    And buttons 0 and 1 are held
+    When the gamepad is disabled
+    And button 2 is held
+    Then the press callback has not run

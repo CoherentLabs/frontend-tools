@@ -163,7 +163,7 @@ gamepad.on({
 ```
 
 :::note[4.0.0 Breaking Change]
-`press` now fires when the buttons go down; for the old behaviour use `release`.
+`press` now fires when the buttons go down. To react when they are let go, use `release`. It fires when the last button of the combination is let go, while the old `press` fired on the first released button.
 :::
 
 :::caution

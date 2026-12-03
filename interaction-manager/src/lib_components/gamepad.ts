@@ -48,8 +48,9 @@ class Gamepad {
             return;
         }
 
-        this.endHolds();
+        // Stop first, so a release callback that throws can't leave polling running
         this.stopPolling();
+        this.endHolds();
     }
 
     set pollingInterval(interval: number) {
@@ -182,7 +183,10 @@ class Gamepad {
 
         const gamepadActions = IM.getGamepadActions(pressedButtons.buttonIndexes, false);
 
+        // A callback can disable the gamepad mid-poll. Disabling already fired the pending releases, so skip the rest of the poll
         this._pendingReleases.forEach((heldButtons, releaseAction) => {
+            if (!this._gamepadEnabled) return;
+
             const isAnyButtonHeld = releaseAction.actions.some(action => pressedButtons.buttonIndexes.includes(action as number));
             if (isAnyButtonHeld) return;
 
@@ -191,6 +195,8 @@ class Gamepad {
         });
 
         gamepadActions.forEach((gamepadAction) => {
+            if (!this._gamepadEnabled) return;
+
             switch (gamepadAction.type) {
                 case 'press':
                     if (!this._heldLastPoll.has(gamepadAction)) this.executeCallbacks(gamepadAction, pressedButtons.buttons);
@@ -203,7 +209,7 @@ class Gamepad {
             }
         });
 
-        this._heldLastPoll = new Set(gamepadActions);
+        if (this._gamepadEnabled) this._heldLastPoll = new Set(gamepadActions);
     }
 
     /* eslint-disable max-lines-per-function */
