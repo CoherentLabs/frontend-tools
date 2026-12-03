@@ -110,12 +110,20 @@ class Gamepad {
                 action.callbacks.splice(cbIndex, 1);
 
                 if (action.callbacks.length === 0) {
-                    IM.removeGamepadFunction(action)  
+                    this.removeAction(action);
                 }
             })
         } else {
-            matchingActions.forEach(action => IM.removeGamepadFunction(action));
+            matchingActions.forEach(action => this.removeAction(action));
         }
+    }
+
+    /**
+     * Removes an action from the registry and drops any release still waiting for it
+     */
+    private removeAction(action: GamepadFunction) {
+        IM.removeGamepadFunction(action);
+        this._pendingReleases.delete(action);
     }
 
     /**
