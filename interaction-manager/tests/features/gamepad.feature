@@ -47,3 +47,10 @@ Feature: Gamepad press and release actions
   Scenario: Release cannot be used with a joystick
     When a release action is registered for the left joystick
     Then no gamepad action is registered
+
+  Scenario: Release does not fire after its action is removed while the buttons are held
+    Given a release action for buttons 0 and 1
+    And buttons 0 and 1 are held
+    When the action is removed
+    And buttons 0 and 1 are let go
+    Then the release callback has not run

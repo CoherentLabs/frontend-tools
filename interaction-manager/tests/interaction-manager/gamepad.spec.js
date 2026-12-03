@@ -421,4 +421,20 @@ describe('Gamepad press and release actions', () => {
 
         assert.deepStrictEqual(joystickActions, [], 'a gamepad action was registered for the left joystick');
     });
+
+    it('Release does not fire after its action is removed while the buttons are held', async () => {
+        await registerCounter('release', registeredGamepadButtons, 'releaseCount');
+
+        const gamepad = gf.getGamepad('test-gamepad');
+        await gamepad.hold(registeredGamepadButtons);
+        // Let the poll see the whole combination held
+        await gf.sleep(SEVERAL_POLLS);
+
+        await gf.executeScript((buttons) => interactionManager.gamepad.off(buttons), registeredGamepadButtons);
+
+        await gamepad.release(registeredGamepadButtons);
+        await gf.sleep(SEVERAL_POLLS);
+
+        assert.equal(await gf.executeScript(() => window.releaseCount), 0, 'removed release callback ran when the buttons were let go');
+    });
 });
