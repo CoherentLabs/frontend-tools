@@ -4,7 +4,13 @@ title: Changelog
 
 import { Badge } from '@astrojs/starlight/components'
 
-## 3.1.0 :badge[Latest]{variant="note"}
+## 4.0.0 :badge[Latest]{variant="note"}
+
+<Badge text="Breaking Change" variant="danger" size="small" /> The `press` type in [Gamepad](/interaction-manager/features/gamepad/#type) now fires once when the buttons go down instead of when they are let go. For the old behaviour use the new `release` type.
+
+<Badge text="New" variant="note" size="small" /> Added a `release` type in [Gamepad](/interaction-manager/features/gamepad/#type) that fires once when the last button of the combination is let go. Several `press` actions matched at the same time (e.g. `[0]` and `[0, 1]`) now all fire.
+
+## 3.1.0
 
 <Badge text="New" variant="note" size="small" /> Added an `onNavigationEdge` callback in [Spatial Navigation](/interaction-manager/features/spatial-navigation/#onnavigationedge) that is called when the navigation reaches the edge of an area. Return `false` from it to prevent the focus from looping to the opposite edge.
 

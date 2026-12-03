@@ -30,8 +30,10 @@ class Gamepad {
     private _gamepadEnabled = false
     private _pollingInterval = 200;
     private pollingIntervalRef?: NodeJS.Timeout;
-    private _pressedAction: GamepadFunction | null = null;
-    private _pressedButtons: GamepadButton[] = [];
+    /** Registrations whose buttons were all held on the last poll */
+    private _heldLastPoll = new Set<GamepadFunction>();
+    /** 'release' actions waiting for their last button to be let go, with the buttons to pass to the callback */
+    private _pendingReleases = new Map<GamepadFunction, GamepadButton[]>();
 
     constructor() {
         this.sanitizeAction = this.sanitizeAction.bind(this);
@@ -57,7 +59,8 @@ class Gamepad {
      *
      * @param {Object} options
      * @param {string[] | number[]} options.actions - Action to trigger the callback. Can be name of button or joystick
-     * @param {'press' | 'hold'} options.type - The type of action to trigger the callback. The available options are hold and press.
+     * @param {'press' | 'hold' | 'release'} options.type - The type of action to trigger the callback. 'press' fires once when the buttons go down,
+     * 'hold' fires on every poll while they are held and 'release' fires once when the last button of the combination is let go.
      * @param {function | string} options.callback - Function(s) or action(s) to be triggered on the set action
      */
     on(options: ButtonGamepadOptions): void;
@@ -67,8 +70,8 @@ class Gamepad {
         const isAxisAlias = mappings.axisAliases.some(alias => actions.includes(alias));
         const type = options.type && ACTION_TYPES.includes(options.type) ? options.type : 'hold';
 
-        if (type === 'press' && isAxisAlias) {
-            return console.error(`You can't use an axis action with a 'press' type!`);
+        if ((type === 'press' || type === 'release') && isAxisAlias) {
+            return console.error(`You can't use an axis action with a '${type}' type!`);
         }
 
         if (actions.length > 1 && isAxisAlias) {
@@ -153,23 +156,28 @@ class Gamepad {
 
         const gamepadActions = IM.getGamepadActions(pressedButtons.buttonIndexes, false);
 
-        if (this._pressedAction) {
-            if (!gamepadActions.includes(this._pressedAction)) {
-                this.executeCallbacks(this._pressedAction, this._pressedButtons);
-            }
-            this._pressedAction = null;
-            this._pressedButtons = [];
-        }
+        this._pendingReleases.forEach((heldButtons, releaseAction) => {
+            const isAnyButtonHeld = releaseAction.actions.some(action => pressedButtons.buttonIndexes.includes(action as number));
+            if (isAnyButtonHeld) return;
+
+            this._pendingReleases.delete(releaseAction);
+            this.executeCallbacks(releaseAction, heldButtons);
+        });
 
         gamepadActions.forEach((gamepadAction) => {
-            if (gamepadAction.type === 'press') {
-                this._pressedAction = gamepadAction;
-                this._pressedButtons = pressedButtons.buttons;
-                return;
+            switch (gamepadAction.type) {
+                case 'press':
+                    if (!this._heldLastPoll.has(gamepadAction)) this.executeCallbacks(gamepadAction, pressedButtons.buttons);
+                    break;
+                case 'release':
+                    this._pendingReleases.set(gamepadAction, pressedButtons.buttons);
+                    break;
+                default:
+                    this.executeCallbacks(gamepadAction, pressedButtons.buttons);
             }
-
-            this.executeCallbacks(gamepadAction, pressedButtons.buttons);
         });
+
+        this._heldLastPoll = new Set(gamepadActions);
     }
 
     /* eslint-disable max-lines-per-function */
