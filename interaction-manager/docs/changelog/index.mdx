@@ -8,7 +8,7 @@ import { Badge } from '@astrojs/starlight/components'
 
 <Badge text="Breaking Change" variant="danger" size="small" /> The `press` type in [Gamepad](/interaction-manager/features/gamepad/#type) now fires once when the buttons go down instead of when they are let go. For the old behaviour use the new `release` type.
 
-<Badge text="New" variant="note" size="small" /> Added a `release` type in [Gamepad](/interaction-manager/features/gamepad/#type) that fires once when the last button of the combination is let go. Several `press` actions matched at the same time (e.g. `[0]` and `[0, 1]`) now all fire.
+<Badge text="New" variant="note" size="small" /> Added a `release` type in [Gamepad](/interaction-manager/features/gamepad/#type) that fires once when the last button of the combination is let go, or when the gamepad is disabled or disconnected while it is held. Several `press` actions matched at the same time (e.g. `[0]` and `[0, 1]`) now all fire.
 
 ## 3.1.0
 

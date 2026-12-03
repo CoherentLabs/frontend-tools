@@ -43,7 +43,13 @@ class Gamepad {
      */
     set enabled(isEnabled: boolean) {
         this._gamepadEnabled = isEnabled;
-        this._gamepadEnabled ? this.startPolling() : this.stopPolling();
+        if (this._gamepadEnabled) {
+            this.startPolling();
+            return;
+        }
+
+        this.endHolds();
+        this.stopPolling();
     }
 
     set pollingInterval(interval: number) {
@@ -133,7 +139,8 @@ class Gamepad {
         this.pollingIntervalRef = setInterval(() => {
             const gamepads = navigator.getGamepads();
 
-            if (gamepads.length === 0) return;
+            // No connected gamepad means no buttons are held
+            if (!gamepads.some(gamepad => gamepad)) return this.handleButtons([]);
 
             gamepads.forEach((gamepad) => {
                 if (!gamepad) return;
@@ -145,6 +152,17 @@ class Gamepad {
 
     private stopPolling() {
         if (this.pollingIntervalRef) clearInterval(this.pollingIntervalRef);
+    }
+
+    /**
+     * Fires every pending release and forgets the held buttons, as if all of them were let go
+     */
+    private endHolds() {
+        const pendingReleases = this._pendingReleases;
+        this._pendingReleases = new Map();
+        this._heldLastPoll = new Set();
+
+        pendingReleases.forEach((heldButtons, releaseAction) => this.executeCallbacks(releaseAction, heldButtons));
     }
 
     private handleButtons(buttons: readonly GamepadButton[]) {

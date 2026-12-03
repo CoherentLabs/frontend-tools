@@ -144,7 +144,7 @@ The type of action to execute.
 
 - `press` triggers the action once when the buttons go down. Holding them doesn't trigger it again, and letting them go doesn't trigger it.
 - `hold` triggers the action constantly until you let go of the buttons.
-- `release` triggers the action once when the last button of the combination is let go. It only triggers after the whole combination has been held, and letting go of only some of its buttons doesn't trigger it. The callback receives the buttons that were held.
+- `release` triggers the action once when the last button of the combination is let go. It only triggers after the whole combination has been held, and letting go of only some of its buttons doesn't trigger it. The callback receives the buttons that were held. It also triggers if the gamepad is disabled or disconnected while the combination is held.
 
 The default value for type is `hold`.
 

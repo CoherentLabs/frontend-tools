@@ -437,4 +437,47 @@ describe('Gamepad press and release actions', () => {
 
         assert.equal(await gf.executeScript(() => window.releaseCount), 0, 'removed release callback ran when the buttons were let go');
     });
+
+    it('Release fires when the gamepad is disabled while the buttons are held', async () => {
+        await registerCounter('release', registeredGamepadButtons, 'releaseCount');
+
+        const gamepad = gf.getGamepad('test-gamepad');
+        await gamepad.hold(registeredGamepadButtons);
+        // Let the poll see the whole combination held
+        await gf.sleep(SEVERAL_POLLS);
+
+        try {
+            // Disabling must fire the pending release synchronously, so read the count in the same script
+            const releaseCount = await gf.executeScript(() => {
+                interactionManager.gamepad.enabled = false;
+                return window.releaseCount;
+            });
+
+            assert.equal(releaseCount, 1, `release callback ran ${releaseCount} times instead of once when the gamepad was disabled while the buttons were held`);
+        } finally {
+            // Later tests expect the gamepad to be enabled
+            await gf.executeScript(() => interactionManager.gamepad.enabled = true);
+        }
+    });
+
+    it('Release fires when the gamepad is disconnected while the buttons are held', async () => {
+        await registerCounter('release', registeredGamepadButtons, 'releaseCount');
+
+        const gamepad = gf.getGamepad('test-gamepad');
+        await gamepad.hold(registeredGamepadButtons);
+        // Let the poll see the whole combination held
+        await gf.sleep(SEVERAL_POLLS);
+
+        await gf.disconnectGamepad('test-gamepad');
+
+        try {
+            await gf.sleep(SEVERAL_POLLS);
+
+            const releaseCount = await gf.executeScript(() => window.releaseCount);
+            assert.equal(releaseCount, 1, `release callback ran ${releaseCount} times instead of once when the gamepad was disconnected while the buttons were held`);
+        } finally {
+            // afterEach releases and disconnects 'test-gamepad', so it has to be connected again
+            await gf.connectGamepad('test-gamepad');
+        }
+    });
 });

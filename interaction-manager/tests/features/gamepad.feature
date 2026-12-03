@@ -54,3 +54,15 @@ Feature: Gamepad press and release actions
     When the action is removed
     And buttons 0 and 1 are let go
     Then the release callback has not run
+
+  Scenario: Release fires when the gamepad is disabled while the buttons are held
+    Given a release action for buttons 0 and 1
+    And buttons 0 and 1 are held
+    When the gamepad is disabled
+    Then the release callback has run once
+
+  Scenario: Release fires when the gamepad is disconnected while the buttons are held
+    Given a release action for buttons 0 and 1
+    And buttons 0 and 1 are held
+    When the gamepad is disconnected
+    Then the release callback has run once
