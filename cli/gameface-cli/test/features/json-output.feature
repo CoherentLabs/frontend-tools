@@ -101,6 +101,12 @@ Feature: JSON output and skipping npm install
     Then the error code is "fetch-failed"
     And the exit code is 1
 
+  Scenario: --json reports a failed file write as a JSON error
+    Given a folder exists where a component file should be written
+    When "gameface-cli add Dropdown --json" is run
+    Then the error code is "write-failed"
+    And the exit code is 1
+
   Scenario: --no-install lists missing npm packages instead of installing them
     Given Dropdown needs an npm package the project does not have
     When "gameface-cli add Dropdown --no-install --json" is run

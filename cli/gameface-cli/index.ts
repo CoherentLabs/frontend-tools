@@ -6,8 +6,34 @@ import path from 'node:path'
 import { exec } from 'node:child_process'
 import { parseArgs, promisify } from 'node:util'
 import { printHelp } from './help.js';
-import { compareVersions, findComponentId, touchedDirs, CHANGELOG_URL, SETUP_URL, MAX_LISTED_COMPONENTS, findInstalledComponent, missingSetupSteps, plural, matchesHash } from './helpers.js';
-import { COMMANDS, type Boot, type Command, type Context, type Decision, type GameFacePackageJson, type PackageJsonInfo, type Registry } from './types.js';
+import {
+  compareVersions,
+  findComponentId,
+  touchedDirs,
+  CHANGELOG_URL,
+  SETUP_URL,
+  MAX_LISTED_COMPONENTS,
+  findInstalledComponent,
+  missingSetupSteps,
+  plural,
+  matchesHash,
+} from './helpers.js';
+import {
+  COMMANDS,
+  type Boot,
+  type Command,
+  type Context,
+  type Decision,
+  type ErrorCode,
+  type GameFacePackageJson,
+  type InstallResult,
+  type NpmResult,
+  type Outcome,
+  type PackageJsonInfo,
+  type Registry,
+  type StatusResult,
+  type TrackResult,
+} from './types.js';
 
 const execAsync = promisify(exec)
 const REPO = 'CoherentLabs/Gameface-UI';
@@ -22,8 +48,33 @@ function filesBaseUrl(registry: Registry): string {
   return ORIGIN_OVERRIDE ?? `https://raw.githubusercontent.com/${REPO}/${ref}`;
 }
 
+/** Read from the raw args, so even a run whose flags fail to parse can answer in JSON. */
+const JSON_MODE = process.argv.slice(2).includes('--json');
+
+const noop = () => {};
+/**
+ * Everything shown to a person goes through `ui`. With --json all of it is
+ * silent, so stdout carries only the one JSON object.
+ */
+const ui = JSON_MODE
+  ? {
+      intro: noop, outro: noop, cancel: noop, note: noop, print: noop, help: noop,
+      log: { info: noop, success: noop, warn: noop, error: noop, message: noop },
+      spinner: () => ({ start: noop, stop: noop, message: noop, error: noop }),
+    }
+  : { intro, outro, cancel, note, print: console.log, help: printHelp, log, spinner };
+
+function printJson(value: object) {
+  console.log(JSON.stringify(value, null, 2));
+}
+
+/** With --json, prints the error a failed run ends with. Without it, does nothing: the caller has told the person via `ui`. */
+function reportJsonError(code: ErrorCode, message: string) {
+  if (JSON_MODE) printJson({ ok: false, error: { code, message } });
+}
+
 async function fetchRegistry(): Promise<Registry> {
-  const spin = spinner();
+  const spin = ui.spinner();
   spin.start('Fetching component registry...');
 
   try {
@@ -53,8 +104,9 @@ function findProjectRoot(startDir: string): string {
 
     // No package.json at all: not a project. Can't proceed.
     if (parent === dir) {
-      console.log('No package.json found. Start a GamefaceUI or SolidJS project first:');
-      console.log('  npm create gameface-app my-app');
+      ui.print('No package.json found. Start a GamefaceUI or SolidJS project first:');
+      ui.print('  npm create gameface-app my-app');
+      reportJsonError('no-project', 'No package.json found. Start a GamefaceUI or SolidJS project first: npm create gameface-app my-app');
       process.exit(1);
     }
 
@@ -71,8 +123,9 @@ function getPackageJson(): PackageJsonInfo {
 
   const hasSolid = packageJson.dependencies?.['solid-js'] ?? packageJson.devDependencies?.['solid-js'];
   if (!hasSolid) {
-    console.log('Gameface UI components require a SolidJS project. Start a new project with:');
-    console.log('  npm create gameface-app my-app');
+    ui.print('Gameface UI components require a SolidJS project. Start a new project with:');
+    ui.print('  npm create gameface-app my-app');
+    reportJsonError('not-solid', 'Gameface UI components require a SolidJS project. Start a new project with: npm create gameface-app my-app');
     process.exit(1);
   }
 
@@ -91,17 +144,23 @@ function getPackageJson(): PackageJsonInfo {
 
 const isValidCommand = (v: string): v is Command => (COMMANDS as readonly string[]).includes(v);
 
+/** Bad arguments: clack's cancel line (plus the help, when asked), or the JSON error. */
+function invalidInput(message: string, showHelp = false) {
+  ui.cancel(message);
+  if (showHelp) ui.help();
+  reportJsonError('invalid-input', message);
+}
+
 function validateInput(command: string, names: string[]): Command | null {
   const cmd = command?.toLowerCase();
 
   if (!cmd || !isValidCommand(cmd)) {
-    cancel(command ? `Unknown command: ${command}` : 'Please provide a command.');
-    printHelp();
+    invalidInput(command ? `Unknown command: ${command}` : 'Please provide a command.', true);
     return null;
   }
 
   if (cmd === 'add' && names.length === 0) {
-    cancel('Please provide a component name to add.');
+    invalidInput('Please provide a component name to add.');
     return null;
   }
   return cmd;
@@ -114,8 +173,8 @@ async function decideAdd(ctx: Context, name: string): Promise<Decision> {
 
   // Invalid component
   if (!id) {
-    log.error(`${name} is not a valid component.`);
-    return { status: 'error', name };
+    ui.log.error(`${name} is not a valid component.`);
+    return { status: 'error', name, reason: 'unknown' };
   }
 
   const installedName = findInstalledComponent(installedComponents, name);
@@ -127,8 +186,8 @@ async function decideAdd(ctx: Context, name: string): Promise<Decision> {
   const remoteVer = entries[id].version;
 
   if (compareVersions(currVer, remoteVer) === 0) {
-    log.info(`${name} is already installed and up to date (v${currVer}).`);
-    return { status: 'skip', name };
+    ui.log.info(`${name} is already installed and up to date (v${currVer}).`);
+    return { status: 'skip', name, reason: 'up-to-date' };
   }
 
   if (!ctx.yes) {
@@ -137,12 +196,12 @@ async function decideAdd(ctx: Context, name: string): Promise<Decision> {
     });
 
     if (isCancel(shouldUpdate) || !shouldUpdate) {
-      log.warn(`Skipped ${name}.`);
-      return { status: 'skip', name };
+      ui.log.warn(`Skipped ${name}.`);
+      return { status: 'skip', name, reason: 'declined' };
     }
   }
 
-  return { status: 'install', name, id, action: 'add' };
+  return { status: 'install', name, id, action: 'update' };
 }
 
 async function decideUpdate(ctx: Context, name: string): Promise<Decision> {
@@ -151,8 +210,8 @@ async function decideUpdate(ctx: Context, name: string): Promise<Decision> {
   const id = findComponentId(name, entries);
 
   if (!id) {
-    log.error(`${name} is not a valid component.`);
-    return { status: 'error', name };
+    ui.log.error(`${name} is not a valid component.`);
+    return { status: 'error', name, reason: 'unknown' };
   }
 
   // Check if the component is missing from the installed components
@@ -165,8 +224,8 @@ async function decideUpdate(ctx: Context, name: string): Promise<Decision> {
       });
 
       if (isCancel(shouldInstall) || !shouldInstall) {
-        log.warn(`Skipped ${name}.`);
-        return { status: 'skip', name };
+        ui.log.warn(`Skipped ${name}.`);
+        return { status: 'skip', name, reason: 'declined' };
       }
     }
 
@@ -180,30 +239,47 @@ async function decideUpdate(ctx: Context, name: string): Promise<Decision> {
     const areEqual = compareVersions(currVer, remoteVer) === 0;
   
     if (areEqual) {
-      log.info(`${name} is already installed and up to date (v${currVer}).`);
-      return { status: 'skip', name };
+      ui.log.info(`${name} is already installed and up to date (v${currVer}).`);
+      return { status: 'skip', name, reason: 'up-to-date' };
     }
   }
 
   return { status: 'install', name, id, action: 'update' };
 }
 
-async function resolve(ctx: Context, rootIds: string[]) {
-  const { 
-    entries, 
-    pkg: { installedComponents, packageJson, pkgPath, indent }, 
+/** The part of the --json result that resolving produces. */
+type ResolveResult = Pick<InstallResult, 'installed' | 'files' | 'npm'>;
+
+/** A disk error while installing, so it is reported as `write-failed` rather than `fetch-failed`. */
+class WriteError extends Error {}
+
+/** Runs a disk operation, turning any failure into a WriteError. */
+function runDiskOperation<T>(op: () => T): T {
+  try {
+    return op();
+  } catch (err: any) {
+    throw new WriteError(err.message ?? String(err));
+  }
+}
+
+async function resolve(ctx: Context, rootIds: string[]): Promise<ResolveResult> {
+  const {
+    entries,
+    pkg: { installedComponents, packageJson, pkgPath, indent },
     registry,
-    verbose
+    verbose,
+    noInstall
   } = ctx;
 
   const componentsToCopy = new Set<string>();
   const npmDepsToInstall = new Set<string>();
   const root = path.dirname(pkgPath);
   const changedComponents = new Set<string>();
-  /** Registry paths actually written, for the counts and the summary below. */
-  const writtenPaths: string[] = [];
+  const installed: InstallResult['installed'] = [];
+  /** Registry files actually written, for the counts and the summary below. */
+  const written: InstallResult['files'] = [];
 
-  const spin = spinner();
+  const spin = ui.spinner();
   spin.start(`Resolving ${rootIds.length} component${plural(rootIds.length)}...`);
 
   function findDeps(id: string) {
@@ -226,12 +302,19 @@ async function resolve(ctx: Context, rootIds: string[]) {
     for (const id of componentsToCopy) {
       const entry = entries[id];
       if (entry.name) spin.message(`Fetching ${entry.name}...`);
+
+      // Roots always count as installed; a dependency only when it was missing or older
+      const recordedName = findInstalledComponent(installedComponents, entry.name);
+      const recordedVer = recordedName && installedComponents[recordedName];
+      if (rootIds.includes(id) || !recordedVer || compareVersions(recordedVer, entry.version) !== 0) {
+        installed.push({ id, name: entry.name, version: entry.version, action: recordedVer ? 'update' : 'add' });
+      }
       installedComponents[entry.name] = entry.version;
 
       for (const file of entry.files) {
         const destPath = path.join(root, file.path);
         // Do not overwrite files that are already the absolute same as the remote version
-        if (fs.existsSync(destPath) && matchesHash(destPath, file.hash)) continue;
+        if (fs.existsSync(destPath) && runDiskOperation(() => matchesHash(destPath, file.hash))) continue;
 
         const res = await fetch(`${fileBaseUrl}/${file.path}`);
 
@@ -239,88 +322,112 @@ async function resolve(ctx: Context, rootIds: string[]) {
           throw new Error(`Failed to fetch ${file.path}: ${res.status} ${res.statusText}`);
         }
 
-        fs.mkdirSync(path.dirname(destPath), { recursive: true });
-        fs.writeFileSync(destPath, Buffer.from(await res.arrayBuffer()));
+        const content = Buffer.from(await res.arrayBuffer());
+        runDiskOperation(() => {
+          fs.mkdirSync(path.dirname(destPath), { recursive: true });
+          fs.writeFileSync(destPath, content);
+        });
         changedComponents.add(id);
-        writtenPaths.push(file.path);
+        written.push({ path: file.path, hash: file.hash });
       }
     }
 
-    fs.writeFileSync(pkgPath, JSON.stringify(packageJson, null, indent) + '\n');
+    runDiskOperation(() => fs.writeFileSync(pkgPath, JSON.stringify(packageJson, null, indent) + '\n'));
     spin.stop(
-      writtenPaths.length > 0
-        ? `Wrote ${writtenPaths.length} file${plural(writtenPaths.length)}`
+      written.length > 0
+        ? `Wrote ${written.length} file${plural(written.length)}`
         : `Everything already up to date`);
   } catch (err) {
-    spin.error(`Failed to fetch component files`);
+    spin.error(err instanceof WriteError ? `Failed to write component files` : `Failed to fetch component files`);
     throw err;
   }
 
   // Files are already on disk by now, so a failed npm i degrades to a warning
   // rather than failing the whole operation. The user retries it by hand.
-  let npmFailed: string[] = [];
+  const npm: NpmResult = { needed: Array.from(npmDepsToInstall), installed: [], failed: [] };
 
-  if (npmDepsToInstall.size > 0) {
-    const deps = Array.from(npmDepsToInstall);
-    const installSpin = spinner();
+  if (npm.needed.length > 0 && !noInstall) {
+    const deps = npm.needed;
+    const installSpin = ui.spinner();
     installSpin.start(`Installing ${deps.length} npm package${plural(deps.length)}: ${deps.join(', ')}`);
 
     try {
       await execAsync(`npm i ${deps.join(' ')}`);
       installSpin.stop(`Installed npm deps: ${deps.join(', ')}`);
+      npm.installed = deps;
     } catch (err: any) {
       installSpin.stop(`Could not install npm deps`);
-      npmFailed = deps;
+      npm.failed = deps;
     }
   }
 
   // Safe to log again only now that both spinners have stopped
   for (const id of rootIds) {
-    log.success(`${entries[id].name} (v${entries[id].version})`);
+    ui.log.success(`${entries[id].name} (v${entries[id].version})`);
   }
 
   // Only roots that actually changed count against the total.
   const changedRoots = rootIds.filter(id => changedComponents.has(id));
   const libDeps = Array.from(changedComponents).filter(id => !changedRoots.includes(id));
-  const npmCount = npmDepsToInstall.size - npmFailed.length;
+  const npmCount = npm.installed.length;
 
   if (libDeps.length > 0 || npmCount > 0) {
     const detail = verbose ? libDeps.map(id => `\n  ${id}`).join('') : '';
-    log.message(`+ ${libDeps.length} dependenc${libDeps.length === 1 ? 'y' : 'ies'} · ${npmCount} npm package${plural(npmCount)}${detail}`);
+    ui.log.message(`+ ${libDeps.length} dependenc${libDeps.length === 1 ? 'y' : 'ies'} · ${npmCount} npm package${plural(npmCount)}${detail}`);
   }
 
-  if (writtenPaths.length === 0) return;
+  if (noInstall && npm.needed.length > 0) {
+    ui.log.info(
+      `Skipped npm install. Install the dependencies yourself:\n\n` +
+      `  npm i ${npm.needed.join(' ')}`
+    );
+  }
 
+  const result = { installed, files: written, npm };
+  if (written.length === 0) return result;
+
+  const writtenPaths = written.map(f => f.path);
   if (verbose) {
     // Every file that was written, in full
     const listed = [...writtenPaths].sort().map(p => `  ${p}`);
-    log.message(['Modified:', ...listed].join('\n'));
+    ui.log.message(['Modified:', ...listed].join('\n'));
   } else {
     // Just the top-level directories they live in, for a concise summary
-    log.message(`Modified: ${touchedDirs(writtenPaths).join(", ")}`);
+    ui.log.message(`Modified: ${touchedDirs(writtenPaths).join(", ")}`);
   }
 
-  if (npmFailed.length > 0) {
-    log.warn(
+  if (npm.failed.length > 0) {
+    ui.log.warn(
       `npm installation failed. Install the dependencies manually:\n\n` +
-      `  npm i ${npmFailed.join(' ')}`
+      `  npm i ${npm.failed.join(' ')}`
     );
   }
+
+  return result;
 }
 
-function handleStatus(ctx: Context) {
+function handleStatus(ctx: Context): Outcome {
   const { entries, pkg: { installedComponents } } = ctx;
   const localComponents = Object.keys(installedComponents);
+  const available = Object.values(entries).filter(c => c.kind === 'component' && !localComponents.includes(c.name));
+  const result: StatusResult = {
+    ok: true,
+    command: 'status',
+    release: ctx.registry.version,
+    components: [],
+    // Sorted so the list is stable between runs — an entry appearing or
+    // disappearing then actually means something.
+    available: available.map(c => c.name).sort(),
+  };
 
   if (localComponents.length === 0) {
-    log.info('No components installed.');
-    outro('Run "gameface-cli add <component>" to install a component.');
-    return 0;
+    ui.log.info('No components installed.');
+    ui.outro('Run "gameface-cli add <component>" to install a component.');
+    return { code: 0, result };
   }
 
   let outdatedCount = 0;
   const componentStatus = []
-  const available = Object.values(entries).filter(c => c.kind === 'component' && !localComponents.includes(c.name));
   // For alignment
   const nameWidth = Math.max(...localComponents.map(n => n.length));
   
@@ -338,32 +445,31 @@ function handleStatus(ctx: Context) {
 
     const status = equal ? '(up to date)' :`→ v${remoteVersion}`
     componentStatus.push(`${componentName.padEnd(nameWidth)} v${localVersion} ${status}`)
+    result.components.push({ id: componentId, name: componentName, installed: localVersion, latest: remoteVersion });
   }
 
-  note(componentStatus.join('\n'), 'Installed Components');
+  ui.note(componentStatus.join('\n'), 'Installed Components');
 
   if (available.length > 0) {
-    // Sorted so the list is stable between runs — an entry appearing or
-    // disappearing then actually means something.
-    const names = available.map(c => c.name).sort();
+    const names = result.available;
     const shown = names.slice(0, MAX_LISTED_COMPONENTS);
     const rest = names.length - shown.length;
 
-    log.info(
+    ui.log.info(
       `${available.length} component${plural(available.length)} available to add: ` +
       (rest > 0 ? `${shown.join(', ')} and ${rest} more` : shown.join(', '))
     );
-    log.message(`See what's new at ${CHANGELOG_URL}`);
+    ui.log.message(`See what's new at ${CHANGELOG_URL}`);
   }
 
-  outro(outdatedCount === 0
+  ui.outro(outdatedCount === 0
     ? 'All components are up to date!'
     : `${outdatedCount} out of ${localComponents.length} outdated · run \`gameface-cli update\` to upgrade`);
-  
-  return 0;
+
+  return { code: 0, result };
 }
 
-async function handleInstall(ctx: Context) {
+async function handleInstall(ctx: Context): Promise<Outcome> {
   const { command, names, pkg } = ctx;
 
   const action = command === 'add' 
@@ -378,18 +484,31 @@ async function handleInstall(ctx: Context) {
   for (const name of targets) decisions.push(await action(ctx, name));
 
   const rootIds = decisions.flatMap(d => d.status === 'install' ? [d.id] : []);
+  const result: InstallResult = {
+    ok: true,
+    command: command === 'add' ? 'add' : 'update',
+    release: ctx.registry.version,
+    installed: [],
+    skipped: decisions.flatMap(d => d.status === 'skip' ? [{ name: d.name, reason: d.reason }] : []),
+    failed: decisions.flatMap(d => d.status === 'error' ? [{ name: d.name, reason: d.reason }] : []),
+    files: [],
+    npm: { needed: [], installed: [], failed: [] },
+    missingSetup: pkg.missingSetup,
+  };
 
   if (rootIds.length > 0) {
     try {
-      await resolve(ctx, rootIds);
+      Object.assign(result, await resolve(ctx, rootIds));
     } catch (err: any) {
-      log.error(err.message ?? String(err));
-      outro('Installation failed.');
-      return 1;
+      const message = err.message ?? String(err);
+      ui.log.error(message);
+      ui.outro('Installation failed.');
+      reportJsonError(err instanceof WriteError ? 'write-failed' : 'fetch-failed', message);
+      return { code: 1 };
     }
 
     if (pkg.missingSetup.length > 0) {
-      note(
+      ui.note(
         [
           `This project is missing ${pkg.missingSetup.join(' and ')}.`,
           'Components will not resolve until that is in place:',
@@ -400,14 +519,14 @@ async function handleInstall(ctx: Context) {
     }
   }
 
-  const skipped = decisions.filter(d => d.status === 'skip').length;
-  const failed = decisions.filter(d => d.status === 'error').length;
+  const skipped = result.skipped.length;
+  const failed = result.failed.length;
 
-  outro(`${rootIds.length} installed · ${skipped} skipped · ${failed} failed`);
-  return failed > 0 ? 1 : 0;
+  ui.outro(`${rootIds.length} installed · ${skipped} skipped · ${failed} failed`);
+  return { code: failed > 0 ? 1 : 0, result };
 }
 
-async function handleTrack(ctx: Context) {
+async function handleTrack(ctx: Context): Promise<Outcome> {
   const {
     entries, 
     pkg: { installedComponents, packageJson, pkgPath, indent },
@@ -419,6 +538,7 @@ async function handleTrack(ctx: Context) {
 
   let needUpdate = [] as string[];
   let upToDate = 0, alreadyTracked = 0;
+  const recorded: TrackResult['recorded'] = [];
   
   Object.entries(entries).forEach(([id, data]) => {
     if (data.kind === "lib") return;
@@ -449,7 +569,7 @@ async function handleTrack(ctx: Context) {
     // skip, not installed
     if (info.missing.length === all) {
       if (verbose && data.kind !== 'recipe') {
-        log.info(`${data.name} is not installed, skipping.`);
+        ui.log.info(`${data.name} is not installed, skipping.`);
       }
       return;
     }
@@ -458,6 +578,7 @@ async function handleTrack(ctx: Context) {
     if (info.missing.length > 0 || info.differ.length > 0) {
       needUpdate.push(data.name);
       installedComponents[data.name] = "0.0.0";
+      recorded.push({ id, name: data.name, version: "0.0.0", matches: false });
 
       const { missing, differ } = info;
       const summary = [
@@ -471,26 +592,28 @@ async function handleTrack(ctx: Context) {
         for (const f of missing) lines.push(`  missing   ${f}`);
         for (const f of differ) lines.push(`  modified  ${f}`);
       }
-      log.warn(lines.join('\n'));
+      ui.log.warn(lines.join('\n'));
 
       return;
     }
 
     // up to date
     installedComponents[data.name] = data.version;
-    verbose && log.success(`${data.name} is up to date (v${data.version})`);
+    recorded.push({ id, name: data.name, version: data.version, matches: true });
+    verbose && ui.log.success(`${data.name} is up to date (v${data.version})`);
     upToDate++;
   })
 
+  const result: TrackResult = { ok: true, command: 'track', release: ctx.registry.version, recorded, alreadyTracked };
   const total = needUpdate.length + upToDate;
   if (total === 0) {
     if (alreadyTracked > 0) {
-      outro(`Already tracking ${alreadyTracked} component${plural(alreadyTracked)}. Nothing new to record.`);
-      return 0;
+      ui.outro(`Already tracking ${alreadyTracked} component${plural(alreadyTracked)}. Nothing new to record.`);
+      return { code: 0, result };
     }
-    log.info('No Gameface UI components detected in target project.');
-    outro('Run "gameface-cli add <component>" to install a component.');
-    return 0;
+    ui.log.info('No Gameface UI components detected in target project.');
+    ui.outro('Run "gameface-cli add <component>" to install a component.');
+    return { code: 0, result };
   }
 
   const options = [
@@ -499,7 +622,7 @@ async function handleTrack(ctx: Context) {
     { value: 'cancel', label: 'Cancel', hint: 'Abort the operation' },
   ]
 
-  log.message(`Detected ${needUpdate.length} component${plural(needUpdate.length)} to update and ${upToDate} component${plural(upToDate)} up to date.`);
+  ui.log.message(`Detected ${needUpdate.length} component${plural(needUpdate.length)} to update and ${upToDate} component${plural(upToDate)} up to date.`);
 
   const action = yes ? 'record' : await select({
     message: `Record ${needUpdate.length + upToDate} component${plural(needUpdate.length + upToDate)}?`,
@@ -507,8 +630,8 @@ async function handleTrack(ctx: Context) {
   });
 
   if (isCancel(action) || action === 'cancel') {
-    cancel('Aborted.');
-    return 1;
+    ui.cancel('Aborted.');
+    return { code: 1 };
   }
 
   if (action === 'update') {
@@ -517,12 +640,12 @@ async function handleTrack(ctx: Context) {
 
   // Record the component versions to package.json
   fs.writeFileSync(pkgPath, JSON.stringify(packageJson, null, indent) + '\n');
-  log.success(needUpdate.length > 0
+  ui.log.success(needUpdate.length > 0
     ? `Tracking complete. ${needUpdate.length} component${plural(needUpdate.length)} need update · run \`gameface-cli update\` to update.`
     : 'Tracking complete.');
-  outro(`${upToDate} component${plural(upToDate)} up to date.`);
+  ui.outro(`${upToDate} component${plural(upToDate)} up to date.`);
 
-  return 0;
+  return { code: 0, result };
 }
 
 async function bootStrap(): Promise<Boot> {
@@ -537,11 +660,13 @@ async function bootStrap(): Promise<Boot> {
         yes: { type: 'boolean', short: 'y' },
         hard: { type: 'boolean' },
         verbose: { type: 'boolean', short: 'v' },
+        // Read from the raw args (JSON_MODE); declared so parseArgs accepts it
+        json: { type: 'boolean' },
+        'no-install': { type: 'boolean' },
       },
     }));
   } catch (err: any) {
-    cancel(err.message.split('.')[0]);
-    printHelp();
+    invalidInput(err.message.split('.')[0], true);
     return { ok: false, code: 1 };
   }
 
@@ -557,7 +682,7 @@ async function bootStrap(): Promise<Boot> {
   if (!validatedCommand) return { ok: false, code: 1 };
 
   // CLI entry after input validation
-  intro('gameface-cli')
+  ui.intro('gameface-cli')
 
   const pkg = getPackageJson();
   let registry: Registry;
@@ -565,8 +690,9 @@ async function bootStrap(): Promise<Boot> {
   try {
     registry = await fetchRegistry();
   } catch (err: any) {
-    log.error(err.message);
-    outro('Aborted.');
+    ui.log.error(err.message);
+    ui.outro('Aborted.');
+    reportJsonError('registry-unavailable', err.message);
     return { ok: false, code: 1 };
   }
 
@@ -576,22 +702,31 @@ async function bootStrap(): Promise<Boot> {
     pkg,
     registry,
     entries: registry.entries,
-    yes: Boolean(values.yes),
+    // --json never prompts: it takes the default answer (and `track` records)
+    yes: Boolean(values.yes) || JSON_MODE,
     hard: Boolean(values.hard),
     verbose: Boolean(values.verbose),
+    noInstall: Boolean(values['no-install']),
   }}
+}
+
+async function runCommand(ctx: Context): Promise<Outcome> {
+  switch (ctx.command) {
+    case 'track': return handleTrack(ctx);
+    case 'status': return handleStatus(ctx);
+    case 'add':
+    case 'update': return handleInstall(ctx);
+  }
 }
 
 async function main() {
   const boot = await bootStrap();
   if (!boot.ok) return boot.code;
 
-  switch (boot.ctx.command) {
-    case 'track': return handleTrack(boot.ctx);
-    case 'status': return handleStatus(boot.ctx);
-    case 'add':
-    case 'update': return handleInstall(boot.ctx);
-  }
+  const { code, result } = await runCommand(boot.ctx);
+  // The one JSON object a successful --json run prints; failures printed theirs already
+  if (JSON_MODE && result) printJson(result);
+  return code;
 }
 
 process.exitCode = await main();

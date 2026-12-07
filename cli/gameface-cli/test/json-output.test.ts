@@ -319,6 +319,19 @@ describe('--json', () => {
       expect(json.error.code).toBe('fetch-failed');
       expect(code).toBe(1);
     });
+
+    test('--json reports a failed file write as a JSON error', async () => {
+      const dir = project();
+      // A folder where a file should go: writing to it fails on every OS
+      fs.mkdirSync(path.join(dir, 'src/components/Basic/Dropdown/Dropdown.tsx'), { recursive: true });
+
+      const { code, stdout } = await run(dir, 'add', 'Dropdown', '--json');
+
+      const json = parseJson(stdout);
+      expect(json.ok).toBe(false);
+      expect(json.error.code).toBe('write-failed');
+      expect(code).toBe(1);
+    });
   });
 });
 

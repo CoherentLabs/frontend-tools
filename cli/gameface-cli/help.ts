@@ -16,6 +16,8 @@ Options
   -h, --help               Show this message
   -v, --verbose            List individual files       (add, update, track)
       --hard               Reinstall even when up to date, overwriting local edits (update)
+      --json               Print one JSON object instead, never prompt (implies --yes)
+      --no-install         Skip npm install and list the packages to install (add, update)
 
 Examples
   gameface-cli add Dropdown
