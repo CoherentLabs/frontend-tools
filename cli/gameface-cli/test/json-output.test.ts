@@ -1,0 +1,349 @@
+import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { registry, DROPDOWN_CLOSURE } from './fixtures.js';
+import * as track from './track-fixtures.js';
+import type { Registry } from '../types.js';
+import {
+  startFixtureServer, makeProject, removeProject, readInstalled, readRawPackageJson,
+  runCli, UNREACHABLE_URL,
+  type FixtureServer,
+} from './setup.js';
+
+let server: FixtureServer;
+const projects: string[] = [];
+
+function project(opts?: Parameters<typeof makeProject>[0]) {
+  const dir = makeProject(opts);
+  projects.push(dir);
+  return dir;
+}
+
+// Below vitest's 5s test timeout: a run stuck on a prompt is killed and the
+// test fails on its output, rather than the suite timing out.
+const RUN_TIMEOUT = 4000;
+
+const runAt = (registryUrl: string, dir: string, ...args: string[]) =>
+  runCli(args, { cwd: dir, registryUrl, noInput: true, timeout: RUN_TIMEOUT });
+
+/** Every run closes stdin, so "with no input available" holds for all of them. */
+const run = (dir: string, ...args: string[]) => runAt(server.url, dir, ...args);
+
+/**
+ * The whole of stdout must be one JSON object — any clack line, help text or
+ * second object around it makes JSON.parse throw.
+ */
+function parseJson(stdout: string): any {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    throw new Error(`stdout is not a single JSON value:\n${stdout}`);
+  }
+  expect(parsed).toBeTypeOf('object');
+  expect(parsed).not.toBeNull();
+  expect(Array.isArray(parsed)).toBe(false);
+  return parsed;
+}
+
+const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+
+/** Registry ids of everything `add Dropdown` pulls in. */
+const DROPDOWN_CLOSURE_IDS = ['Basic/Dropdown', 'Layout/Scroll', 'BaseComponent', 'types', 'utils'];
+
+/** Starts a throwaway fixture server for one test and closes it afterwards. */
+async function withServer<T>(reg: unknown, fn: (s: FixtureServer) => Promise<T>): Promise<T> {
+  const s = await startFixtureServer(reg);
+  try {
+    return await fn(s);
+  } finally {
+    await s.close();
+  }
+}
+
+/** An npm package no fixture project has, so it always counts as missing. */
+const MISSING_NPM_PKG = 'gameface-cli-fixture-missing-pkg';
+
+/** The mini registry, but Dropdown also needs an npm package the project lacks. */
+function registryNeedingNpm(): Registry {
+  const entries = structuredClone(registry.entries);
+  entries['Basic/Dropdown'].npmDependencies = ['solid-js', MISSING_NPM_PKG];
+  return { ...registry, entries };
+}
+
+describe('--json', () => {
+  beforeAll(async () => { server = await startFixtureServer(registry); });
+  afterAll(async () => { await server.close(); });
+
+  beforeEach(() => {
+    server.hits.length = 0;
+    server.reset();
+  });
+
+  afterEach(() => {
+    projects.splice(0).forEach(removeProject);
+  });
+
+  describe('add', () => {
+    test('add --json prints a single JSON object and nothing else', async () => {
+      const dir = project();
+      const { code, stdout } = await run(dir, 'add', 'Dropdown', '--json');
+
+      const json = parseJson(stdout);
+      expect(json.ok).toBe(true);
+      expect(code).toBe(0);
+    });
+
+    test('add --json lists the component and its dependencies as installed', async () => {
+      const dir = project();
+      const { stdout } = await run(dir, 'add', 'Dropdown', '--json');
+
+      const json = parseJson(stdout);
+      const installed = [...json.installed].sort(byName);
+      const expected = DROPDOWN_CLOSURE_IDS
+        .map(id => ({ id, name: registry.entries[id].name, version: registry.entries[id].version }))
+        .sort(byName);
+
+      expect(installed).toHaveLength(expected.length);
+      expected.forEach((entry, i) => expect(installed[i]).toMatchObject(entry));
+      // Same versions the version map records, so the two never disagree
+      expect(Object.fromEntries(installed.map((e: any) => [e.name, e.version]))).toEqual(DROPDOWN_CLOSURE);
+
+      const dropdown = installed.find((e: any) => e.name === 'Dropdown');
+      expect(dropdown.action).toBe('add');
+    });
+
+    test('add --json lists every written file with its registry hash', async () => {
+      const dir = project();
+      const { stdout } = await run(dir, 'add', 'Dropdown', '--json');
+
+      const json = parseJson(stdout);
+      const expected = DROPDOWN_CLOSURE_IDS
+        .flatMap(id => registry.entries[id].files)
+        .map(f => ({ path: f.path, hash: f.hash }))
+        .sort((a, b) => a.path.localeCompare(b.path));
+      const files = [...json.files].sort((a: any, b: any) => a.path.localeCompare(b.path));
+
+      expect(files).toEqual(expected);
+      // Each one listed really is on disk
+      for (const f of files) expect(fs.existsSync(path.join(dir, f.path))).toBe(true);
+    });
+
+    test('add --json reports a component that is already current as skipped', async () => {
+      const dir = project({ installed: { ...DROPDOWN_CLOSURE } });
+      const { stdout } = await run(dir, 'add', 'Dropdown', '--json');
+
+      const json = parseJson(stdout);
+      expect(json.skipped).toContainEqual(expect.objectContaining({ name: 'Dropdown', reason: 'up-to-date' }));
+      expect(json.installed).toEqual([]);
+    });
+
+    test('add --json reports an unknown name as failed and installs the rest', async () => {
+      const dir = project();
+      const { code, stdout } = await run(dir, 'add', 'Foo', 'Dropdown', '--json');
+
+      const json = parseJson(stdout);
+      expect(json.failed).toContainEqual(expect.objectContaining({ name: 'Foo', reason: 'unknown' }));
+      expect(json.installed).toContainEqual(expect.objectContaining({ name: 'Dropdown' }));
+      expect(code).toBe(1);
+    });
+
+    test('add --json updates an outdated component without prompting', async () => {
+      const dir = project({ installed: { Dropdown: '1.0.0' } });
+      const { stdout } = await run(dir, 'add', 'Dropdown', '--json');
+
+      const json = parseJson(stdout);
+      const dropdown = json.installed.find((e: any) => e.name === 'Dropdown');
+      expect(dropdown).toMatchObject({ id: 'Basic/Dropdown', version: '1.1.0' });
+      expect(dropdown.action).toBe('update');
+    });
+  });
+
+  describe('update', () => {
+    test('update --json updates outdated components and skips current ones', async () => {
+      const dir = project({ installed: { Dropdown: '1.0.0', Scroll: '1.0.3' } });
+      const { stdout } = await run(dir, 'update', '--json');
+
+      const json = parseJson(stdout);
+      const dropdown = json.installed.find((e: any) => e.name === 'Dropdown');
+      expect(dropdown).toMatchObject({ id: 'Basic/Dropdown', version: '1.1.0' });
+      expect(dropdown.action).toBe('update');
+      expect(json.skipped).toContainEqual(expect.objectContaining({ name: 'Scroll', reason: 'up-to-date' }));
+    });
+
+    test('update --json adds a named component that is not installed', async () => {
+      const dir = project();
+      const { stdout } = await run(dir, 'update', 'Icon', '--json');
+
+      const json = parseJson(stdout);
+      const icon = json.installed.find((e: any) => e.name === 'Icon');
+      expect(icon).toMatchObject({ id: 'Basic/Icon', version: '1.0.0' });
+      expect(icon.action).toBe('add');
+    });
+  });
+
+  describe('status', () => {
+    test('status --json lists installed and latest versions', async () => {
+      const dir = project({ installed: { Dropdown: '1.0.0' } });
+      const { stdout } = await run(dir, 'status', '--json');
+
+      const json = parseJson(stdout);
+      expect(json.components).toContainEqual(expect.objectContaining({
+        id: 'Basic/Dropdown', name: 'Dropdown', installed: '1.0.0', latest: '1.1.0',
+      }));
+    });
+
+    test('status --json lists every component available to add', async () => {
+      // More available components than the standart (no --json) output lists inline
+      const many: Registry = { ...registry, entries: { ...registry.entries } };
+      for (const name of ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot']) {
+        many.entries[name] = {
+          kind: 'component', name, version: '1.0.0',
+          files: [{ path: `src/components/Basic/${name}/${name}.tsx`, hash: 'z' }],
+          dependsOn: [], npmDependencies: [],
+        };
+      }
+      const expected = Object.values(many.entries)
+        .filter(e => e.kind === 'component')
+        .map(e => e.name)
+        .sort();
+
+      await withServer(many, async wide => {
+        const dir = project({ installed: { utils: '1.0.0' } });
+        const { stdout } = await runAt(wide.url, dir, 'status', '--json');
+
+        const json = parseJson(stdout);
+        expect([...json.available].sort()).toEqual(expected);
+      });
+    });
+  });
+
+  describe('track', () => {
+    test('track --json records detected components without prompting', async () => {
+      await withServer(track.registry, async trackServer => {
+        const dir = project();
+        const files = {
+          [track.FILES.iconPng]: track.CONTENTS[track.FILES.iconPng],
+          [track.FILES.scrollTsx]: 'export const Scroll = () => "edited";\n',
+        };
+        for (const [rel, contents] of Object.entries(files)) {
+          fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+          fs.writeFileSync(path.join(dir, rel), contents);
+        }
+
+        const { stdout } = await runAt(trackServer.url, dir, 'track', '--json');
+
+        const json = parseJson(stdout);
+        expect(json.recorded).toHaveLength(2);
+        expect(json.recorded).toContainEqual(expect.objectContaining({
+          id: 'Media/Icon', name: 'Icon', version: track.VERSIONS.Icon, matches: true,
+        }));
+        expect(json.recorded).toContainEqual(expect.objectContaining({
+          id: 'Layout/Scroll', name: 'Scroll', version: '0.0.0', matches: false,
+        }));
+        expect(readInstalled(dir)).toEqual({ Icon: track.VERSIONS.Icon, Scroll: '0.0.0' });
+      });
+    });
+  });
+
+  describe('errors', () => {
+    test('--json reports an unreachable registry as a JSON error', async () => {
+      const dir = project();
+      const before = readRawPackageJson(dir);
+
+      const { code, stdout } = await runAt(UNREACHABLE_URL, dir, 'add', 'Dropdown', '--json');
+
+      const json = parseJson(stdout);
+      expect(json.ok).toBe(false);
+      expect(json.error.code).toBe('registry-unavailable');
+      expect(code).toBe(1);
+      expect(readRawPackageJson(dir)).toBe(before);
+      expect(fs.existsSync(path.join(dir, 'src'))).toBe(false);
+    });
+
+    test('--json reports a folder without package.json as a JSON error', async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gameface-cli-noproject-'));
+      projects.push(dir);
+
+      // Given: nothing above the folder is a project either
+      for (let d = dir; ; d = path.dirname(d)) {
+        expect(fs.existsSync(path.join(d, 'package.json'))).toBe(false);
+        if (path.dirname(d) === d) break;
+      }
+
+      const { stdout } = await run(dir, 'status', '--json');
+
+      const json = parseJson(stdout);
+      expect(json.ok).toBe(false);
+      expect(json.error.code).toBe('no-project');
+    });
+
+    test('--json reports a project without SolidJS as a JSON error', async () => {
+      const dir = project({ dependencies: {} });
+      const { stdout } = await run(dir, 'add', 'Dropdown', '--json');
+
+      const json = parseJson(stdout);
+      expect(json.ok).toBe(false);
+      expect(json.error.code).toBe('not-solid');
+    });
+
+    test('--json reports an unknown command as a JSON error', async () => {
+      const dir = project();
+      const { stdout } = await run(dir, 'install', 'Dropdown', '--json');
+
+      const json = parseJson(stdout);
+      expect(json.ok).toBe(false);
+      expect(json.error.code).toBe('invalid-input');
+      expect(stdout).not.toContain('Usage');
+      expect(stdout).not.toContain('gameface-cli <command>');
+    });
+
+    test('--json reports an unknown flag as a JSON error', async () => {
+      const dir = project();
+      const { stdout } = await run(dir, 'add', 'Dropdown', '--json', '--test');
+
+      const json = parseJson(stdout);
+      expect(json.ok).toBe(false);
+      expect(json.error.code).toBe('invalid-input');
+    });
+
+    test('--json reports a failed file download as a JSON error', async () => {
+      const dir = project();
+      server.failFileWith('src/components/Basic/Dropdown/Dropdown.tsx', 500);
+
+      const { code, stdout } = await run(dir, 'add', 'Dropdown', '--json');
+
+      const json = parseJson(stdout);
+      expect(json.ok).toBe(false);
+      expect(json.error.code).toBe('fetch-failed');
+      expect(code).toBe(1);
+    });
+  });
+});
+
+describe('--no-install', () => {
+  test('--no-install lists missing npm packages instead of installing them', async () => {
+    await withServer(registryNeedingNpm(), async npmServer => {
+      const dir = project();
+      const deps = JSON.parse(readRawPackageJson(dir)).dependencies;
+
+      const { stdout } = await runAt(npmServer.url, dir, 'add', 'Dropdown', '--no-install', '--json');
+
+      const json = parseJson(stdout);
+      expect(json.npm.needed).toEqual([MISSING_NPM_PKG]);
+      expect(json.npm.installed).toEqual([]);
+      expect(JSON.parse(readRawPackageJson(dir)).dependencies).toEqual(deps);
+    });
+  });
+
+  test('--no-install without --json shows the install command', async () => {
+    await withServer(registryNeedingNpm(), async npmServer => {
+      const dir = project();
+
+      const { stdout } = await runAt(npmServer.url, dir, 'add', 'Dropdown', '--no-install');
+
+      expect(stdout).toMatch(new RegExp(`npm i [^\\n]*\\b${MISSING_NPM_PKG}\\b`));
+    });
+  });
+});
