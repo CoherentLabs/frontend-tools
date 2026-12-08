@@ -247,6 +247,21 @@ describe('recipes', () => {
   });
 });
 
+describe('libs recorded by an earlier version', () => {
+  // 1.1.0 recorded libs too; the registry's libs carry no version now
+  test('status and update still run when a lib is recorded in package.json', async () => {
+    const dir = project({ installed: { Dropdown: '1.0.0', BaseComponent: '1.2.0' } });
+
+    const status = await run(dir, 'status');
+    expect(status.code).toBe(0);
+    expect(status.stdout).toContain('Dropdown');
+
+    const update = await run(dir, 'update');
+    expect(update.code).toBe(0);
+    expect(readInstalled(dir)).toMatchObject({ Dropdown: '1.1.0' });
+  });
+});
+
 describe('status', () => {
   test('tells a fresh project there is nothing installed', async () => {
     const dir = project();
