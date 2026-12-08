@@ -427,6 +427,19 @@ describe('registry failures', () => {
     expect(readRawPackageJson(dir)).toBe(before);
     expect(fs.existsSync(path.join(dir, 'src'))).toBe(false);
   });
+
+  test('writes nothing when a file fails to download partway through', async () => {
+    const dir = project();
+    // A dependency fetched after Dropdown's own files
+    server.failFileWith('src/components/utils/clamp.ts', 500);
+    const before = readRawPackageJson(dir);
+
+    const { code } = await run(dir, 'add', 'Dropdown');
+
+    expect(code).toBe(1);
+    expect(readRawPackageJson(dir)).toBe(before);
+    expect(fs.existsSync(path.join(dir, 'src'))).toBe(false);
+  });
 });
 
 // The messages here come from Node's parseArgs, not from us, so these assert

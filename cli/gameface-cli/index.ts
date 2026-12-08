@@ -301,6 +301,9 @@ async function resolve(ctx: Context, rootIds: string[]): Promise<ResolveResult> 
 
   try {
     const fileBaseUrl = filesBaseUrl(registry);
+    // Fetch everything before writing anything, so a failed fetch leaves the project untouched
+    const toWrite: { id: string; destPath: string; file: { path: string; hash: string }; content: Buffer }[] = [];
+
     for (const id of componentsToCopy) {
       const entry = entries[id];
       if (entry.name) spin.message(`Fetching ${entry.name}...`);
@@ -327,14 +330,17 @@ async function resolve(ctx: Context, rootIds: string[]): Promise<ResolveResult> 
           throw new Error(`Failed to fetch ${file.path}: ${res.status} ${res.statusText}`);
         }
 
-        const content = Buffer.from(await res.arrayBuffer());
-        runDiskOperation(() => {
-          fs.mkdirSync(path.dirname(destPath), { recursive: true });
-          fs.writeFileSync(destPath, content);
-        });
-        changedComponents.add(id);
-        written.push({ path: file.path, hash: file.hash });
+        toWrite.push({ id, destPath, file, content: Buffer.from(await res.arrayBuffer()) });
       }
+    }
+
+    for (const { id, destPath, file, content } of toWrite) {
+      runDiskOperation(() => {
+        fs.mkdirSync(path.dirname(destPath), { recursive: true });
+        fs.writeFileSync(destPath, content);
+      });
+      changedComponents.add(id);
+      written.push({ path: file.path, hash: file.hash });
     }
 
     runDiskOperation(() => fs.writeFileSync(pkgPath, JSON.stringify(packageJson, null, indent) + '\n'));
