@@ -1,4 +1,5 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -291,6 +292,18 @@ describe('--json', () => {
       expect(json.error.code).toBe('not-solid');
     });
 
+    test('--json reports a package.json that is not valid JSON as a JSON error', async () => {
+      const dir = project();
+      fs.writeFileSync(path.join(dir, 'package.json'), '{ "dependencies": { "solid-js": "^1" }, }');
+
+      const { stdout, code } = await run(dir, 'status', '--json');
+
+      const json = parseJson(stdout);
+      expect(json.ok).toBe(false);
+      expect(json.error.code).toBe('invalid-package-json');
+      expect(code).toBe(1);
+    });
+
     test('--json reports an unknown command as a JSON error', async () => {
       const dir = project();
       const { stdout } = await run(dir, 'install', 'Dropdown', '--json');
@@ -359,6 +372,46 @@ describe('--no-install', () => {
 
       const { stdout } = await runAt(npmServer.url, dir, 'add', 'Dropdown', '--no-install');
 
+      expect(stdout).toMatch(new RegExp(`npm i [^\\n]*\\b${MISSING_NPM_PKG}\\b`));
+    });
+  });
+});
+
+describe('npm install failure', () => {
+  // An npm registry nothing listens on, so `npm i` fails fast and offline
+  const NPM_DOWN = { npm_config_registry: 'http://127.0.0.1:9/', npm_config_fetch_retries: '0' };
+  const runNpmDown = (registryUrl: string, dir: string, ...args: string[]) =>
+    runCli(args, { cwd: dir, registryUrl, noInput: true, timeout: RUN_TIMEOUT, env: NPM_DOWN });
+
+  test('exits 1 when npm install fails', async () => {
+    await withServer(registryNeedingNpm(), async npmServer => {
+      const dir = project();
+
+      const { stdout, code } = await runNpmDown(npmServer.url, dir, 'add', 'Dropdown', '--json');
+
+      expect(parseJson(stdout).npm.failed).toEqual([MISSING_NPM_PKG]);
+      expect(code).toBe(1);
+    });
+  });
+
+  test('shows the manual npm i command even when no files were written', async () => {
+    const dir = project();
+    await withServer(registryNeedingNpm(), s => runAt(s.url, dir, 'add', 'Dropdown', '--no-install'));
+
+    // Give the registry the real hashes of what is now on disk, so the next run writes nothing
+    const reg = registryNeedingNpm();
+    for (const entry of Object.values(reg.entries)) {
+      for (const file of entry.files) {
+        const onDisk = path.join(dir, file.path);
+        if (fs.existsSync(onDisk)) file.hash = crypto.createHash('sha256').update(fs.readFileSync(onDisk)).digest('hex');
+      }
+    }
+
+    await withServer(reg, async s => {
+      const { stdout } = await runNpmDown(s.url, dir, 'update', 'Dropdown', '--hard');
+
+      expect(stdout).toContain('Everything already up to date');
+      expect(stdout).toContain('npm installation failed');
       expect(stdout).toMatch(new RegExp(`npm i [^\\n]*\\b${MISSING_NPM_PKG}\\b`));
     });
   });

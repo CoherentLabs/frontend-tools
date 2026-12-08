@@ -120,7 +120,15 @@ function getPackageJson(): PackageJsonInfo {
   const root = findProjectRoot(process.cwd());
   const pkgPath = path.join(root, 'package.json');
   const raw = fs.readFileSync(pkgPath, 'utf-8')
-  const packageJson: GameFacePackageJson = JSON.parse(raw);
+  let packageJson: GameFacePackageJson;
+  try {
+    packageJson = JSON.parse(raw);
+  } catch (err: any) {
+    const message = `${pkgPath} is not valid JSON: ${err.message}`;
+    ui.print(message);
+    reportJsonError('invalid-package-json', message);
+    process.exit(1);
+  }
   const { indent } = detectIndent(raw);
 
   const hasSolid = packageJson.dependencies?.['solid-js'] ?? packageJson.devDependencies?.['solid-js'];
@@ -537,7 +545,7 @@ async function handleInstall(ctx: Context): Promise<Outcome> {
   const failed = result.failed.length;
 
   ui.outro(`${rootIds.length} installed · ${skipped} skipped · ${failed} failed`);
-  return { code: failed > 0 ? 1 : 0, result };
+  return { code: failed > 0 || result.npm.failed.length > 0 ? 1 : 0, result };
 }
 
 async function handleTrack(ctx: Context): Promise<Outcome> {

@@ -143,7 +143,7 @@ export interface CliResult {
  */
 export function runCli(
   args: string[],
-  opts: { cwd: string; registryUrl: string; noInput?: boolean; timeout?: number },
+  opts: { cwd: string; registryUrl: string; noInput?: boolean; timeout?: number; env?: Record<string, string> },
 ): Promise<CliResult> {
   return new Promise(resolve => {
     const child = execFile(
@@ -151,7 +151,7 @@ export function runCli(
       [CLI_PATH, ...args],
       {
         cwd: opts.cwd,
-        env: { ...process.env, GAMEFACE_REGISTRY_URL: opts.registryUrl },
+        env: { ...process.env, ...opts.env, GAMEFACE_REGISTRY_URL: opts.registryUrl },
         timeout: opts.timeout ?? 0,
       },
       (err, stdout, stderr) => {

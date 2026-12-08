@@ -12,9 +12,11 @@ import { Badge } from '@astrojs/starlight/components'
 
 <Badge text="Fix" variant="danger" size="small" /> The manual `npm i` command is now shown when `npm install` fails, even if no component files were written.
 
-<Badge text="Fix" variant="danger" size="small" /> `add` and `update` no longer crash when a dependency has no `name` in the registry.
+<Badge text="Fix" variant="danger" size="small" /> `status` and `update` no longer crash on library entries recorded by earlier versions.
 
 <Badge text="Fix" variant="danger" size="small" /> A failed download no longer leaves a partial install behind.
+
+<Badge text="Fix" variant="danger" size="small" /> `add` and `update` now exit with code `1` when `npm install` fails.
 
 ## 1.1.0
 
