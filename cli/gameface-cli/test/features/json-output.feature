@@ -12,7 +12,8 @@ Feature: JSON output and skipping npm install
   Scenario: add --json lists the component and its dependencies as installed
     Given a Solid project with no components
     When "gameface-cli add Dropdown --json" is run
-    Then "installed" lists Dropdown, Scroll, BaseComponent, types and utils, each with its id, name and version
+    Then "installed" lists Dropdown and Scroll, each with its id, name and version
+    And the libs Dropdown needs (BaseComponent, types, utils) are written but not listed, as they carry no version
     And Dropdown's action is "add", because it was not in the project before
 
   Scenario: add --json lists every written file with its registry hash

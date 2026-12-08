@@ -14,15 +14,26 @@ export interface PackageJsonInfo {
   missingSetup: string[];
 }
 
-export interface RegistryEntry {
-  kind: 'component' | 'lib' | 'recipe'
-  name: string
-  version: string
+interface EntryBase {
   category?: string
   files: { path: string; hash: string }[]
   dependsOn: string[]
   npmDependencies: string[]
 }
+
+export interface ComponentEntry extends EntryBase {
+  kind: 'component' | 'recipe'
+  name: string
+  version: string
+}
+
+/** Libs carry no version, and most have no name either. They are copied, never recorded. */
+export interface LibEntry extends EntryBase {
+  kind: 'lib'
+  name?: string
+}
+
+export type RegistryEntry = ComponentEntry | LibEntry
 
 export interface Registry {
   version: string

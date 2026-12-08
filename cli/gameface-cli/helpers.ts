@@ -29,6 +29,11 @@ export function compareVersions(a: string, b: string): number {
   return 0; // equal
 }
 
+/** An entry's version; libs have none. */
+export function versionOf(entry: RegistryEntry): string | undefined {
+  return entry.kind === 'lib' ? undefined : entry.version;
+}
+
 export function findComponentId(name: string, components: Record<string, RegistryEntry>): string | undefined {
   return Object.keys(components).find(id => components[id].name?.toLowerCase() === name.toLowerCase());
 }

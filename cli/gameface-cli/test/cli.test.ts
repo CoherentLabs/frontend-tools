@@ -59,12 +59,15 @@ describe('add', () => {
     expect(readInstalled(dir)).toEqual(DROPDOWN_CLOSURE);
   });
 
-  test('installs entries that depend on each other', async () => {
+  test('installs libs that depend on each other, without recording them', async () => {
     const dir = project();
     const { code } = await run(dir, 'add', 'Dropdown');
 
     expect(code).toBe(0);
-    expect(readInstalled(dir)).toMatchObject({ BaseComponent: '1.2.0', types: '1.0.0' });
+    expect(fs.existsSync(path.join(dir, 'src/components/BaseComponent/BaseComponent.tsx'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, 'src/components/types/index.ts'))).toBe(true);
+    expect(readInstalled(dir)).not.toHaveProperty('BaseComponent');
+    expect(readInstalled(dir)).not.toHaveProperty('undefined');
   });
 
   test('fetches a shared dependency once across multiple roots', async () => {
@@ -140,17 +143,17 @@ describe('add', () => {
 
 describe('update', () => {
   test('no-arg sweep upgrades stale entries and leaves current ones alone', async () => {
-    const dir = project({ installed: { Dropdown: '1.0.0', utils: '1.0.0' } });
+    const dir = project({ installed: { Dropdown: '1.0.0', Scroll: '1.0.3' } });
     const { code, stdout } = await run(dir, 'update');
 
     expect(code).toBe(0);
     expectReported(stdout, 'Dropdown', '1.1.0');
-    expect(stdout).toContain('utils is already installed and up to date');
-    expect(readInstalled(dir)).toMatchObject({ Dropdown: '1.1.0', utils: '1.0.0' });
+    expect(stdout).toContain('Scroll is already installed and up to date');
+    expect(readInstalled(dir)).toMatchObject({ Dropdown: '1.1.0', Scroll: '1.0.3' });
   });
 
   test('reports nothing to do when everything is current', async () => {
-    const dir = project({ installed: { utils: '1.0.0' } });
+    const dir = project({ installed: { Scroll: '1.0.3' } });
     const { code, stdout } = await run(dir, 'update');
 
     expect(code).toBe(0);
@@ -213,7 +216,6 @@ describe('recipes', () => {
     expect(readInstalled(dir)).toEqual({
       HealthBar: '1.0.0',
       Scroll: '1.0.3',
-      utils: '1.0.0',
     });
   });
 
@@ -255,13 +257,13 @@ describe('status', () => {
   });
 
   test('flags outdated entries and counts the rest', async () => {
-    const dir = project({ installed: { Dropdown: '1.0.0', utils: '1.0.0' } });
+    const dir = project({ installed: { Dropdown: '1.0.0', Scroll: '1.0.3' } });
     const { code, stdout } = await run(dir, 'status');
 
     expect(code).toBe(0);
     expect(stdout).toContain('Dropdown');
     expect(stdout).toContain('v1.1.0');       // the available upgrade
-    expect(stdout).toContain('up to date');   // utils
+    expect(stdout).toContain('up to date');   // Scroll
     expect(stdout).toContain('1 out of 2 outdated');
   });
 
