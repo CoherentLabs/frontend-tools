@@ -103,7 +103,7 @@ export type TrackResult = {
   alreadyTracked: number;
 };
 
-export type ErrorCode = 'invalid-input' | 'no-project' | 'not-solid' | 'registry-unavailable' | 'fetch-failed' | 'write-failed';
+export type ErrorCode = 'invalid-input' | 'no-project' | 'invalid-package-json' | 'not-solid' | 'registry-unavailable' | 'fetch-failed' | 'write-failed';
 
 /** A command's exit code, plus the object --json prints for it. No result when the run failed (the error is already printed). */
 export type Outcome = { code: number; result?: InstallResult | StatusResult | TrackResult };
