@@ -4,7 +4,15 @@ title: Changelog
 
 import { Badge } from '@astrojs/starlight/components'
 
-## 1.1.0 :badge[Latest]{variant="note"}
+## 1.2.0 :badge[Latest]{variant="note"}
+
+<Badge text="Feature" variant="success" size="small" /> `--json` prints the result as a single JSON object, for scripts and tools. See [`--json`](/gameface-cli/getting-started/#--json).
+
+<Badge text="Feature" variant="success" size="small" /> `--no-install` skips `npm install` on `add` and `update` and prints the `npm i` command to run instead.
+
+<Badge text="Fix" variant="danger" size="small" /> The manual `npm i` command is now shown when `npm install` fails, even if no component files were written.
+
+## 1.1.0
 
 <Badge text="Feature" variant="success" size="small" /> `track` records components that are already in a project but were never registered under `gameface-ui-components`, so `status` and `update` can see them. It compares every file against the registry: components that match are recorded at their real version, components whose files differ are recorded as `0.0.0` so `update` picks them up, and components that are not present are left alone. Only `package.json` is written - component files are never touched unless you pick the update option.
 
