@@ -383,7 +383,14 @@ async function resolve(ctx: Context, rootIds: string[]): Promise<ResolveResult> 
     );
   }
 
-  const result = { installed, files: written, npm };
+  if (npm.failed.length > 0) {
+    ui.log.warn(
+      `npm installation failed. Install the dependencies manually:\n\n` +
+      `  npm i ${npm.failed.join(' ')}`
+    );
+  }
+
+  const result ={ installed, files: written, npm };
   if (written.length === 0) return result;
 
   const writtenPaths = written.map(f => f.path);
@@ -394,13 +401,6 @@ async function resolve(ctx: Context, rootIds: string[]): Promise<ResolveResult> 
   } else {
     // Just the top-level directories they live in, for a concise summary
     ui.log.message(`Modified: ${touchedDirs(writtenPaths).join(", ")}`);
-  }
-
-  if (npm.failed.length > 0) {
-    ui.log.warn(
-      `npm installation failed. Install the dependencies manually:\n\n` +
-      `  npm i ${npm.failed.join(' ')}`
-    );
   }
 
   return result;
