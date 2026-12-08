@@ -20,7 +20,9 @@ export interface FixtureServer {
   failRegistryWith: (status: number) => void;
   /** Make /registry.json respond 200 with a body that isn't JSON. */
   serveInvalidRegistry: () => void;
-  /** Restore normal registry serving. */
+  /** Make one file, by registry path, respond with this status. */
+  failFileWith: (filePath: string, status: number) => void;
+  /** Restore normal registry and file serving. */
   reset: () => void;
   close: () => Promise<void>;
 }
@@ -32,7 +34,11 @@ export interface FixtureServer {
  */
 export async function startFixtureServer(registry: unknown): Promise<FixtureServer> {
   const hits: string[] = [];
-  const state = { registryStatus: 200, registryBody: null as string | null };
+  const state = {
+    registryStatus: 200,
+    registryBody: null as string | null,
+    failedFiles: new Map<string, number>(),
+  };
 
   const server = http.createServer((req, res) => {
     const url = req.url ?? '';
@@ -50,6 +56,13 @@ export async function startFixtureServer(registry: unknown): Promise<FixtureServ
       return;
     }
 
+    const failStatus = state.failedFiles.get(url.replace(/^\//, ''));
+    if (failStatus) {
+      res.writeHead(failStatus, { 'content-type': 'text/plain' });
+      res.end('file unavailable');
+      return;
+    }
+
     res.writeHead(200, { 'content-type': 'text/plain' });
     res.end(`// fixture contents for ${url}\n`);
   });
@@ -63,7 +76,8 @@ export async function startFixtureServer(registry: unknown): Promise<FixtureServ
     hits,
     failRegistryWith: (status: number) => { state.registryStatus = status; },
     serveInvalidRegistry: () => { state.registryBody = '<html>not json</html>'; },
-    reset: () => { state.registryStatus = 200; state.registryBody = null; },
+    failFileWith: (filePath: string, status: number) => { state.failedFiles.set(filePath, status); },
+    reset: () => { state.registryStatus = 200; state.registryBody = null; state.failedFiles.clear(); },
     close: () => new Promise<void>(resolve => { server.close(() => resolve()); }),
   };
 }
@@ -121,20 +135,30 @@ export interface CliResult {
   code: number;
 }
 
-/** Spawns the built CLI against a temp project and a fixture registry. */
-export function runCli(args: string[], opts: { cwd: string; registryUrl: string }): Promise<CliResult> {
+/**
+ * Spawns the built CLI against a temp project and a fixture registry.
+ *
+ * `noInput` closes stdin straight away, so a prompt has nothing to read.
+ * `timeout` kills a run that still waits on one, instead of hanging the suite.
+ */
+export function runCli(
+  args: string[],
+  opts: { cwd: string; registryUrl: string; noInput?: boolean; timeout?: number; env?: Record<string, string> },
+): Promise<CliResult> {
   return new Promise(resolve => {
-    execFile(
+    const child = execFile(
       process.execPath,
       [CLI_PATH, ...args],
       {
         cwd: opts.cwd,
-        env: { ...process.env, GAMEFACE_REGISTRY_URL: opts.registryUrl },
+        env: { ...process.env, ...opts.env, GAMEFACE_REGISTRY_URL: opts.registryUrl },
+        timeout: opts.timeout ?? 0,
       },
       (err, stdout, stderr) => {
         const code = typeof (err as any)?.code === 'number' ? (err as any).code : err ? 1 : 0;
         resolve({ stdout: strip(stdout), stderr: strip(stderr), code });
       },
     );
+    if (opts.noInput) child.stdin?.end();
   });
 }

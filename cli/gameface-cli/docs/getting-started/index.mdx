@@ -136,9 +136,10 @@ npx gameface-cli status
 | Flag | Alias | Description |
 | --- | --- | --- |
 | `--yes` | `-y` | Answer every confirmation prompt with yes. |
+| `--json` | | Print one JSON object instead of the usual output, and never prompt. See [`--json`](#--json). |
 | `--help` | `-h` | Print usage information and exit. |
 
-Two more flags apply to specific commands only: [`--verbose`](#--verbose) on `add`, `update` and `track`, and [`--hard`](#--hard) on `update`.
+Three more flags apply to specific commands only: [`--verbose`](#--verbose) on `add`, `update` and `track`, [`--hard`](#--hard) on `update`, and [`--no-install`](#--no-install) on `add` and `update`.
 
 ### `--verbose`
 
@@ -165,6 +166,125 @@ Use it to restore a stock component after editing it in place, or to refresh the
 :::caution
 `--hard` overwrites local edits without asking, and with no arguments it reinstalls everything you have. Commit your work first.
 :::
+
+### `--json`
+
+Prints one JSON object on stdout instead of the usual output. Works with every command.
+
+- Never prompts (implies `--yes`).
+- Exit code is `1` if anything failed, otherwise `0`.
+- Every object has `ok`, `command` and `release` (the Gameface UI version in the registry).
+
+#### `add` and `update`
+
+Reports installed, skipped and failed components, written files and npm packages.
+
+```bash
+npx gameface-cli update Dropdown --json
+```
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `installed` | `{ id, name, version, action }[]` | Components recorded in `package.json`, dependencies included. `action` is `add` or `update`. |
+| `skipped` | `{ name, reason }[]` | Components left alone. `reason` is `up-to-date`. |
+| `failed` | `{ name, reason }[]` | Names not found in the library. `reason` is `unknown`. Exit code is `1`, but `ok` stays `true`. |
+| `files` | `{ path, hash }[]` | Files written, with their registry hash. |
+| `npm.needed` | `string[]` | Packages the components need that are not installed yet. |
+| `npm.installed` | `string[]` | Packages `npm install` installed. Empty with [`--no-install`](#--no-install). |
+| `npm.failed` | `string[]` | Packages `npm install` failed on. Exit code is `1`. |
+| `missingSetup` | `string[]` | Setup steps the project still lacks. See [Existing projects](/gameface-cli/getting-started/existing-projects). |
+
+```json
+{
+  "ok": true,
+  "command": "update",
+  "release": "3.2.0",
+  "installed": [{ "id": "Basic/Dropdown", "name": "Dropdown", "version": "1.1.0", "action": "update" }],
+  "skipped": [{ "name": "TextSlider", "reason": "up-to-date" }],
+  "failed": [{ "name": "Foo", "reason": "unknown" }],
+  "files": [{ "path": "src/components/Basic/Dropdown/Dropdown.tsx", "hash": "3f2a…" }],
+  "npm": { "needed": [], "installed": [], "failed": [] },
+  "missingSetup": []
+}
+```
+
+#### `status`
+
+Lists installed and not-yet-installed components.
+
+```bash
+npx gameface-cli status --json
+```
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `components` | `{ id, name, installed, latest }[]` | Installed components with their recorded and latest versions. |
+| `available` | `string[]` | Components not installed yet. |
+
+```json
+{
+  "ok": true,
+  "command": "status",
+  "release": "3.2.0",
+  "components": [{ "id": "Basic/Dropdown", "name": "Dropdown", "installed": "1.0.0", "latest": "1.1.0" }],
+  "available": ["Checkbox", "Slider"]
+}
+```
+
+#### `track`
+
+Records versions only; never offers updates.
+
+```bash
+npx gameface-cli track --json
+```
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `recorded` | `{ id, name, version, matches }[]` | Components recorded this run. `matches: false` means the files differ from the registry; `version` is then `0.0.0`. |
+| `alreadyTracked` | `number` | Components already recorded. |
+
+```json
+{
+  "ok": true,
+  "command": "track",
+  "release": "3.2.0",
+  "recorded": [{ "id": "Basic/Icon", "name": "Icon", "version": "1.0.0", "matches": true }],
+  "alreadyTracked": 0
+}
+```
+
+#### Errors
+
+If a run cannot go ahead, `ok` is `false` and `error` holds a `code` and `message`.
+
+```json
+{ "ok": false, "error": { "code": "registry-unavailable", "message": "…" } }
+```
+
+| Code | Meaning |
+| --- | --- |
+| `invalid-input` | Unknown or missing command, unknown flag, or `add` without a component name. |
+| `no-project` | No `package.json` in the current directory. |
+| `invalid-package-json` | The project's `package.json` is not valid JSON. |
+| `not-solid` | The project does not use SolidJS. |
+| `registry-unavailable` | The component registry could not be reached. |
+| `fetch-failed` | A component file could not be downloaded. |
+| `write-failed` | A component file or `package.json` could not be written. |
+
+### `--no-install`
+
+Skips the `npm install` that `add` and `update` run, and prints the command for you to run instead. With `--json`, the packages are listed under `npm.needed`.
+
+```bash
+npx gameface-cli add Keybinds --no-install
+```
+
+```
+●  Skipped npm install. Install the dependencies yourself:
+
+     npm i coherent-gameface-interaction-manager
+```
 
 ## What it changes in your project
 

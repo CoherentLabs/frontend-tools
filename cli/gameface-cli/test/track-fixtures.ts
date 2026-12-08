@@ -90,6 +90,6 @@ export const registry: Registry = {
       files: [{ path: FILES.clampTs, hash: sha(CONTENTS[FILES.clampTs]) }],
       dependsOn: [],
       npmDependencies: [],
-    } as any,
+    },
   },
 };

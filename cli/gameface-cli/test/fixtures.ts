@@ -49,18 +49,16 @@ export const registry: Registry = {
       dependsOn: ['Layout/Scroll'],
       npmDependencies: [],
     },
+    // Libs as in the real registry: most have no name and no version,
+    // BaseComponent has a name but no version.
     'utils': {
       kind: 'lib',
-      name: 'utils',
-      version: '1.0.0',
       files: [{ path: 'src/components/utils/clamp.ts', hash: 'f' }],
       dependsOn: [],
       npmDependencies: [],
     },
     'types': {
       kind: 'lib',
-      name: 'types',
-      version: '1.0.0',
       files: [{ path: 'src/components/types/index.ts', hash: 'g' }],
       dependsOn: ['BaseComponent'],
       npmDependencies: [],
@@ -68,7 +66,6 @@ export const registry: Registry = {
     'BaseComponent': {
       kind: 'lib',
       name: 'BaseComponent',
-      version: '1.2.0',
       files: [{ path: 'src/components/BaseComponent/BaseComponent.tsx', hash: 'h' }],
       dependsOn: ['types'],
       npmDependencies: [],
@@ -76,11 +73,8 @@ export const registry: Registry = {
   },
 };
 
-/** Everything `add Dropdown` should pull in, transitively. */
+/** What `add Dropdown` records in package.json: the versioned entries it pulls in. Libs are copied, not recorded. */
 export const DROPDOWN_CLOSURE = {
   Dropdown: '1.1.0',
   Scroll: '1.0.3',
-  BaseComponent: '1.2.0',
-  types: '1.0.0',
-  utils: '1.0.0',
 };
