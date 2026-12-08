@@ -12,6 +12,10 @@ import { Badge } from '@astrojs/starlight/components'
 
 <Badge text="Fix" variant="danger" size="small" /> The manual `npm i` command is now shown when `npm install` fails, even if no component files were written.
 
+<Badge text="Fix" variant="danger" size="small" /> `add` and `update` no longer crash when a dependency has no `name` in the registry.
+
+<Badge text="Fix" variant="danger" size="small" /> A failed download no longer leaves a partial install behind.
+
 ## 1.1.0
 
 <Badge text="Feature" variant="success" size="small" /> `track` records components that are already in a project but were never registered under `gameface-ui-components`, so `status` and `update` can see them. It compares every file against the registry: components that match are recorded at their real version, components whose files differ are recorded as `0.0.0` so `update` picks them up, and components that are not present are left alone. Only `package.json` is written - component files are never touched unless you pick the update option.
