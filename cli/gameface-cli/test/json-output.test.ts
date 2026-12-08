@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry, DROPDOWN_CLOSURE } from './fixtures.js';
 import * as track from './track-fixtures.js';
-import type { Registry } from '../types.js';
+import type { ComponentEntry, Registry } from '../types.js';
 import {
   startFixtureServer, makeProject, removeProject, readInstalled, readRawPackageJson,
   runCli, UNREACHABLE_URL,
@@ -51,6 +51,8 @@ const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompar
 
 /** Registry ids of everything `add Dropdown` pulls in. */
 const DROPDOWN_CLOSURE_IDS = ['Basic/Dropdown', 'Layout/Scroll', 'BaseComponent', 'types', 'utils'];
+/** The ones with a name and version, so the only ones reported as installed. */
+const DROPDOWN_RECORDED_IDS = ['Basic/Dropdown', 'Layout/Scroll'];
 
 /** Starts a throwaway fixture server for one test and closes it afterwards. */
 async function withServer<T>(reg: unknown, fn: (s: FixtureServer) => Promise<T>): Promise<T> {
@@ -101,8 +103,9 @@ describe('--json', () => {
 
       const json = parseJson(stdout);
       const installed = [...json.installed].sort(byName);
-      const expected = DROPDOWN_CLOSURE_IDS
-        .map(id => ({ id, name: registry.entries[id].name, version: registry.entries[id].version }))
+      const expected = DROPDOWN_RECORDED_IDS
+        .map(id => registry.entries[id] as ComponentEntry)
+        .map((e, i) => ({ id: DROPDOWN_RECORDED_IDS[i], name: e.name, version: e.version }))
         .sort(byName);
 
       expect(installed).toHaveLength(expected.length);

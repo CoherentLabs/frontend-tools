@@ -9,6 +9,7 @@ import { printHelp } from './help.js';
 import {
   compareVersions,
   findComponentId,
+  versionOf,
   touchedDirs,
   CHANGELOG_URL,
   SETUP_URL,
@@ -22,6 +23,7 @@ import {
   COMMANDS,
   type Boot,
   type Command,
+  type ComponentEntry,
   type Context,
   type Decision,
   type ErrorCode,
@@ -183,9 +185,9 @@ async function decideAdd(ctx: Context, name: string): Promise<Decision> {
 
   // Already installed? Compare versions
   const currVer = installedComponents[installedName];
-  const remoteVer = entries[id].version;
+  const remoteVer = versionOf(entries[id]);
 
-  if (compareVersions(currVer, remoteVer) === 0) {
+  if (remoteVer && compareVersions(currVer, remoteVer) === 0) {
     ui.log.info(`${name} is already installed and up to date (v${currVer}).`);
     return { status: 'skip', name, reason: 'up-to-date' };
   }
@@ -235,8 +237,8 @@ async function decideUpdate(ctx: Context, name: string): Promise<Decision> {
   // Compare versions
   if (!ctx.hard) {
     const currVer = installedComponents[installedName];
-    const remoteVer = entries[id].version;
-    const areEqual = compareVersions(currVer, remoteVer) === 0;
+    const remoteVer = versionOf(entries[id]);
+    const areEqual = !!remoteVer && compareVersions(currVer, remoteVer) === 0;
   
     if (areEqual) {
       ui.log.info(`${name} is already installed and up to date (v${currVer}).`);
@@ -303,13 +305,16 @@ async function resolve(ctx: Context, rootIds: string[]): Promise<ResolveResult> 
       const entry = entries[id];
       if (entry.name) spin.message(`Fetching ${entry.name}...`);
 
-      // Roots always count as installed; a dependency only when it was missing or older
-      const recordedName = findInstalledComponent(installedComponents, entry.name);
-      const recordedVer = recordedName && installedComponents[recordedName];
-      if (rootIds.includes(id) || !recordedVer || compareVersions(recordedVer, entry.version) !== 0) {
-        installed.push({ id, name: entry.name, version: entry.version, action: recordedVer ? 'update' : 'add' });
+      // Libs are copied but never recorded or reported
+      if (entry.kind !== 'lib') {
+        // Roots always count as installed; a dependency only when it was missing or older
+        const recordedName = findInstalledComponent(installedComponents, entry.name);
+        const recordedVer = recordedName && installedComponents[recordedName];
+        if (rootIds.includes(id) || !recordedVer || compareVersions(recordedVer, entry.version) !== 0) {
+          installed.push({ id, name: entry.name, version: entry.version, action: recordedVer ? 'update' : 'add' });
+        }
+        installedComponents[entry.name] = entry.version;
       }
-      installedComponents[entry.name] = entry.version;
 
       for (const file of entry.files) {
         const destPath = path.join(root, file.path);
@@ -363,7 +368,8 @@ async function resolve(ctx: Context, rootIds: string[]): Promise<ResolveResult> 
 
   // Safe to log again only now that both spinners have stopped
   for (const id of rootIds) {
-    ui.log.success(`${entries[id].name} (v${entries[id].version})`);
+    const version = versionOf(entries[id]);
+    ui.log.success(`${entries[id].name}${version ? ` (v${version})` : ''}`);
   }
 
   // Only roots that actually changed count against the total.
@@ -409,7 +415,7 @@ async function resolve(ctx: Context, rootIds: string[]): Promise<ResolveResult> 
 function handleStatus(ctx: Context): Outcome {
   const { entries, pkg: { installedComponents } } = ctx;
   const localComponents = Object.keys(installedComponents);
-  const available = Object.values(entries).filter(c => c.kind === 'component' && !localComponents.includes(c.name));
+  const available = Object.values(entries).filter((c): c is ComponentEntry => c.kind === 'component' && !localComponents.includes(c.name));
   const result: StatusResult = {
     ok: true,
     command: 'status',
@@ -435,10 +441,12 @@ function handleStatus(ctx: Context): Outcome {
     const localVersion = installedComponents[id];
     const componentId = findComponentId(id, entries);
 
-    if (!componentId) continue; // Component not found in registry, skip
+    const entry = componentId ? entries[componentId] : undefined;
+    // Not in the registry, or a lib (no version to compare): skip
+    if (!componentId || !entry || entry.kind === 'lib') continue;
 
-    const componentName = entries[componentId].name;
-    const remoteVersion = entries[componentId].version;
+    const componentName = entry.name;
+    const remoteVersion = entry.version;
     const equal = compareVersions(localVersion, remoteVersion) === 0;
 
     if (!equal) outdatedCount++;
