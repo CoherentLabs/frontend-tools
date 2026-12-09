@@ -131,8 +131,25 @@ export function createMotion(options: MotionOptions): Motion {
         if (completed && !pb.reversed) emitEnd(pb.name);
     }
 
+    /**
+     * The running playback of this animation on exactly these elements, when each of them shows
+     * only its channel. Playing it again can then reuse the channel: a new channel would drop
+     * this one from every element and end up in the same place, element by element.
+     */
+    function replayable(els: HTMLElement[], name: string, kind: PlayKind): Playback | undefined {
+        for (const pb of active) {
+            if (pb.name !== name || pb.kind !== kind || pb.clearOnEnd || pb.els.length !== els.length) continue;
+            const channel = pb.channel;
+            if (channel.composition !== 'replace' || !channel.droppable || channel.writers.size !== els.length) continue;
+            let same = true;
+            for (let i = 0; i < els.length && same; i++) same = pb.els[i] === els[i] && getWriter(els[i]).showsOnly(channel);
+            if (same) return pb;
+        }
+        return undefined;
+    }
+
     /** Starts one tween set on a group of elements sharing one channel (§14.4). */
-    function start(els: HTMLElement[], name: string, kind: PlayKind, channel: Channel, params: AnimationParams, opts: { clearOnEnd?: boolean; autoplay?: boolean } = {}): Playback {
+    function start(els: HTMLElement[], name: string, kind: PlayKind, channel: Channel, params: AnimationParams, opts: { clearOnEnd?: boolean; autoplay?: boolean; attached?: boolean } = {}): Playback {
         const { promise, settle } = deferred();
         const pb: Playback = {
             name, kind, channel, els: els.slice(), clearOnEnd: !!opts.clearOnEnd,
@@ -148,12 +165,21 @@ export function createMotion(options: MotionOptions): Motion {
             pb.anim.cancel();
             end(pb, false);
         });
-        els.forEach((el) => writerFor(el).add(channel));
+        if (opts.attached) channelChanged(channel);
+        else els.forEach((el) => writerFor(el).add(channel));
         active.add(pb);
         return pb;
     }
 
     function startEntry(els: HTMLElement[], r: ResolvedEntry, kind: PlayKind, autoplay = true): Playback {
+        // Played again on the same group: restart on the same channel (no element changes).
+        const again = autoplay && !readsCurrent(r.def) ? replayable(els, r.name, kind) : undefined;
+        if (again) {
+            again.anim.cancel();
+            end(again, false);
+            const built = buildAnimation(r.def, r.entry, again.channel, () => ({ num: 0, unit: '' }));
+            return start(els, r.name, kind, again.channel, built.params, { autoplay, attached: true });
+        }
         const writer = writerFor(els[0]);
         const channel = createChannel();
         const built = buildAnimation(r.def, r.entry, channel, (p) => writer.current(p));

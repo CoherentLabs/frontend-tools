@@ -134,6 +134,71 @@ describe('Write layer', () => {
         assert.strictEqual(round3(result.end.b1.top - result.home.b1.top), 0);
     });
 
+    // Group fast path: one animation on several elements is composed once, and one
+    // shared CSSTransformValue is set on each of them.
+    it('Should draw every element of a group where its shared animation puts it', async () => {
+        const result = await gf.executeScript(async () => {
+            const els = [el('b1'), el('c1'), ...document.querySelectorAll('.dot')];
+            const lefts = () => els.map((e) => e.getBoundingClientRect().left);
+            const home = lefts();
+            const done = motion.play(els, 'move-right');   // x 0 -> 40px
+            await frames(4);
+            const mid = lefts();
+            await done;
+            await frames(2);
+            return { home, mid, end: lefts(), typed: inline('b1').isTransformValue };
+        });
+
+        const midMoves = result.mid.map((v, i) => round3(v - result.home[i]));
+        assert(midMoves[0] > 0 && midMoves[0] < 40, `mid move ${midMoves[0]}`);
+        assert(midMoves.every((m) => m === midMoves[0]), `every element moved the same: ${midMoves}`);
+        assert.deepStrictEqual(result.end.map((v, i) => round3(v - result.home[i])), result.home.map(() => 40));
+        assert.strictEqual(result.typed, true);
+    });
+
+    it('Should draw every element of a group back at the start on the frame a replay starts', async () => {
+        const result = await gf.executeScript(async () => {
+            const els = [el('b1'), el('c1'), ...document.querySelectorAll('.dot')];
+            const lefts = () => els.map((e) => e.getBoundingClientRect().left);
+            const home = lefts();
+            const first = motion.play(els, 'move-right');   // x 0 -> 40px in 200 ms
+            // Replay as soon as it has moved, well before its end.
+            do await frames(1); while (lefts()[0] === home[0]);
+            const mid = lefts();
+            const replay = motion.play(els, 'move-right');
+            await frames(1);
+            const restart = lefts();
+            const firstCompleted = await first;
+            const replayCompleted = await replay;
+            await frames(2);
+            return { home, mid, restart, end: lefts(), typed: inline('b1').isTransformValue, firstCompleted, replayCompleted };
+        });
+
+        assert.strictEqual(result.firstCompleted, false, `the replay interrupts the first playback: ${JSON.stringify(result)}`);
+        assert.strictEqual(result.replayCompleted, true);
+        const moved = (list) => list.map((v, i) => round3(v - result.home[i]));
+        assert(moved(result.mid)[0] > 0 && moved(result.mid)[0] < 40, `moved before the replay: ${moved(result.mid)}`);
+        assert(moved(result.restart).every((m) => m >= 0 && m < moved(result.mid)[0]), `back near the start: ${moved(result.restart)}`);
+        assert(moved(result.restart).every((m) => m === moved(result.restart)[0]), `every element in the same place: ${moved(result.restart)}`);
+        assert.deepStrictEqual(moved(result.end), result.home.map(() => 40));
+        assert.strictEqual(result.typed, true);
+    });
+
+    it('Should compose on its own a group element that has a base or another animation', async () => {
+        const result = await gf.executeScript(async () => {
+            const home = rect('b1');
+            const group = motion.play([el('a1'), el('b1'), el('c1')], 'move-right');
+            const spin = motion.play(el('c1'), 'spin');
+            await Promise.all([group, spin]);
+            await frames(2);
+            return { a1: inline('a1').parts, c1: inline('c1').parts, b1: round(rect('b1').left - home.left) };
+        });
+
+        assert.deepStrictEqual(result.a1, [['translate', 40, 0], ['rotate', 12], ['rotate', 0], ['scale', 1, 1]]);
+        assert.deepStrictEqual(result.c1, [['translate', 40, 0], ['rotate', 90], ['scale', 1, 1]]);
+        assert.strictEqual(result.b1, 40);
+    });
+
     it('Should remove the inline values on clearMotion', async () => {
         const result = await gf.executeScript(() => {
             motion.seek({ animation: 'slide-up', el: el('a1') }, 150);

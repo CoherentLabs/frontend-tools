@@ -1,8 +1,8 @@
 import type { BaseValues, PropName } from '../types';
-import { defaultUnit, isScaleProp, isTransformProp, neutralValue, TRANSFORM_PROPS, type NumericValue } from '../values';
+import { defaultUnit, isScaleProp, isTransformProp, neutralValue, type NumericValue } from '../values';
 import { createBaseComponents, parseBase, type BaseTransform } from './base';
-import { createChannel, type Channel } from './channel';
-import { markDirty } from './scheduler';
+import { channelChanged, createChannel, takeChangedChannels, type Channel } from './channel';
+import { markDirty, setBeforeWrites } from './scheduler';
 import { isTypedOMProperty, supportsTypedTransform, supportsTypedUnits } from './support';
 
 /**
@@ -53,28 +53,41 @@ export class ElementWriter {
     /** Feeds a channel into this element. A newer `replace` channel drops older ones it fully covers. */
     add(channel: Channel): void {
         if (channel.composition === 'replace') {
-            const props = Object.keys(channel.values);
-            for (const older of this.channels.slice()) {
-                if (!older.droppable || older.composition !== 'replace') continue;
-                if (Object.keys(older.values).every((p) => props.indexOf(p) > -1)) this.remove(older);
+            for (let i = this.channels.length - 1; i >= 0; i--) {
+                const older = this.channels[i];
+                if (older.droppable && older.composition === 'replace' && covers(channel, older)) this.detach(older);
             }
         }
         this.channels.push(channel);
         channel.writers.add(this);
-        markDirty(this);
+        // Only this channel left: everything written before is one of its properties (a dropped
+        // channel's are all in it), so the group's shared write draws this element completely.
+        // Otherwise the element composes on its own.
+        if (this.channels.length === 1 && channel.composition === 'replace' && !this.queued) channelChanged(channel);
+        else markDirty(this);
     }
 
     remove(channel: Channel): void {
+        if (this.detach(channel)) markDirty(this);
+    }
+
+    /** Lets go of a channel without scheduling a write; false when the element didn't have it. */
+    private detach(channel: Channel): boolean {
         const index = this.channels.indexOf(channel);
-        if (index === -1) return;
+        if (index === -1) return false;
         this.channels.splice(index, 1);
         channel.writers.delete(this);
         if (!channel.writers.size) channel.onOrphan?.();
-        markDirty(this);
+        return true;
     }
 
     has(channel: Channel): boolean {
         return this.channels.indexOf(channel) > -1;
+    }
+
+    /** True when `channel` is the only thing animating this element. */
+    showsOnly(channel: Channel): boolean {
+        return this.channels.length === 1 && this.channels[0] === channel;
     }
 
     /** The value the element shows now for a property: composed channels, else base, else neutral. Used for `from: "current"`. */
@@ -125,133 +138,159 @@ export class ElementWriter {
 
     /** Compose order: `order`, then creation (§16: the clip that started most recently wins). */
     private sort(): void {
-        this.channels.sort((a, b) => a.order - b.order || a.seq - b.seq);
+        if (this.channels.length > 1) this.channels.sort((a, b) => a.order - b.order || a.seq - b.seq);
     }
+
+    queued?: boolean;
+    /** Reused by every write, so a frame allocates nothing per element. */
+    private readonly seen = new Set<string>();
+    /** The last composeInto result: a number with its unit, or a string. */
+    private cNum = 0;
+    private cUnit = '';
+    private cStr = '';
 
     write(): void {
         this.sort();
-        const seen = new Set<string>();
+        const seen = this.seen;
+        seen.clear();
 
-        let transformAnimated = false;
-        TRANSFORM_PROPS.forEach((prop) => {
-            if (this.compose(prop) !== undefined) transformAnimated = true;
-        });
-        if (transformAnimated) {
-            this.writeTransform();
+        // Transform parts, composed without allocating.
+        let animated = false;
+        let x = 0, xUnit = 'px', y = 0, yUnit = 'px', rotate = 0, scale = 1, scaleX = 1, scaleY = 1;
+        if (this.composeInto('x') === NUMBER) { x = this.cNum; xUnit = this.cUnit; animated = true; }
+        if (this.composeInto('y') === NUMBER) { y = this.cNum; yUnit = this.cUnit; animated = true; }
+        if (this.composeInto('rotate') === NUMBER) { rotate = this.cNum; animated = true; }
+        if (this.composeInto('scale') === NUMBER) { scale = this.cNum; animated = true; }
+        if (this.composeInto('scaleX') === NUMBER) { scaleX = this.cNum; animated = true; }
+        if (this.composeInto('scaleY') === NUMBER) { scaleY = this.cNum; animated = true; }
+        if (animated) {
+            this.writeTransform(x, xUnit, y, yUnit, rotate, scale * scaleX, scale * scaleY);
             seen.add('transform');
         }
 
         for (const channel of this.channels) {
-            for (const prop of Object.keys(channel.values)) {
+            for (const prop in channel.values) {
                 if (isTransformProp(prop) || seen.has(prop)) continue;
-                const v = this.compose(prop);
-                if (v === undefined) continue;
+                const kind = this.composeInto(prop);
+                if (kind === NONE) continue;
                 seen.add(prop);
-                this.writeProperty(prop, v);
+                if (kind === STRING) this.writeString(prop, this.cStr);
+                else this.writeNumber(prop, this.cNum, this.cUnit);
+                this.written.add(prop);
             }
         }
 
-        this.written.forEach((prop) => {
-            if (!seen.has(prop)) this.removeInline(prop);
-        });
+        // Every prop written this frame is in `written`, so equal sizes mean nothing to remove.
+        if (this.written.size !== seen.size) {
+            for (const prop of Array.from(this.written)) if (!seen.has(prop)) this.removeInline(prop);
+        }
     }
 
-    private compose(prop: string): Composed | undefined {
-        let num: number | undefined;
-        let unit = defaultUnit(prop);
-        let str: string | undefined;
+    /** True when this element shows only `channel` and has no base, so it can take the group's shared write. */
+    canShare(channel: Channel): boolean {
+        return !this.queued && this.map !== null && this.channels.length === 1 && this.channels[0] === channel && !this.base.parts.length;
+    }
 
+    /** Sets the group's shared values (see `writeShared`). */
+    applyShared(frame: SharedFrame): void {
+        const map = this.map as StylePropertyMap;
+        if (frame.transform !== null) {
+            if (typeof frame.transform === 'string') this.writeString('transform', frame.transform);
+            else {
+                map.set('transform', frame.transform);
+                this.strings.delete('transform');
+            }
+            this.written.add('transform');
+        }
+        for (const p of frame.props) {
+            if (p.unitValue) {
+                map.set(p.prop, p.unitValue);
+                this.strings.delete(p.prop);
+            } else {
+                this.writeString(p.prop, p.str);
+            }
+            this.written.add(p.prop);
+        }
+    }
+
+    /** Composes one property into cNum / cUnit or cStr. */
+    private composeInto(prop: string): typeof NONE | typeof NUMBER | typeof STRING {
+        let kind: typeof NONE | typeof NUMBER | typeof STRING = NONE;
+        let num = 0;
+        let unit = '';
+        let str = '';
         for (const channel of this.channels) {
             if (!channel.active || !(prop in channel.values)) continue;
             const v = channel.values[prop];
             if (typeof v === 'string') {
                 str = v;
-                num = undefined;
+                kind = STRING;
                 continue;
             }
-            if (channel.units[prop]) unit = channel.units[prop];
+            const u = channel.units[prop];
+            if (u) unit = u;
             if (channel.composition === 'add') {
-                const under = num ?? neutralValue(prop);
+                const under = kind === NUMBER ? num : neutralValue(prop);
                 num = isScaleProp(prop) ? under * v : under + v;
             } else {
                 num = v;
             }
-            str = undefined;
+            kind = NUMBER;
         }
-
-        if (str !== undefined) return str;
-        return num === undefined ? undefined : { num, unit };
+        if (kind === STRING) this.cStr = str;
+        else if (kind === NUMBER) {
+            this.cNum = num;
+            this.cUnit = unit || defaultUnit(prop);
+        }
+        return kind;
     }
 
-    private numeric(prop: string): NumericValue {
-        const v = this.compose(prop);
-        if (v === undefined || typeof v === 'string') return { num: neutralValue(prop), unit: defaultUnit(prop) };
-        return v;
+    /** Composed value as an object, for `current` (not used per frame). */
+    private compose(prop: string): Composed | undefined {
+        const kind = this.composeInto(prop);
+        if (kind === STRING) return this.cStr;
+        return kind === NUMBER ? { num: this.cNum, unit: this.cUnit } : undefined;
     }
 
-    private writeTransform(): void {
-        const x = this.numeric('x');
-        const y = this.numeric('y');
-        const rotate = this.numeric('rotate').num;
-        const scale = this.numeric('scale').num;
-        const sx = scale * this.numeric('scaleX').num;
-        const sy = scale * this.numeric('scaleY').num;
-
+    private writeTransform(x: number, xUnit: string, y: number, yUnit: string, rotate: number, sx: number, sy: number): void {
         if (this.transform === undefined) this.transform = this.buildTypedTransform();
 
         // Gameface bug (cohtml 3.1.2, found by GFUI): if the first set of a
         // CSSTransformValue has a translate of exactly (0, 0), that object stays
         // broken. Until it has been set once with a non-zero translate, use strings.
-        const typed = this.transform && this.map && (this.transformSetOnce || x.num !== 0 || y.num !== 0);
+        const typed = this.transform && this.map && (this.transformSetOnce || x !== 0 || y !== 0);
 
         if (typed && this.transform && this.map) {
-            const t = this.transform;
-            const scaleComponent = t.value[t.scaleAt] as CSSScale;
-            writeTranslate(t, x, y);
-            ((t.value[t.rotateAt] as CSSRotate).angle as CSSUnitValue).value = rotate;
-            setNumberish(scaleComponent, 'x', sx);
-            setNumberish(scaleComponent, 'y', sy);
-            this.map.set('transform', t.value);
+            writeTypedTransform(this.transform, x, xUnit, y, yUnit, rotate, sx, sy);
+            this.map.set('transform', this.transform.value);
             this.transformSetOnce = true;
             this.strings.delete('transform');
         } else {
-            const base = this.base.css ? ` ${this.base.css}` : '';
-            this.writeString('transform', `translate(${x.num}${x.unit}, ${y.num}${y.unit})${base} rotate(${rotate}deg) scale(${sx}, ${sy})`);
+            this.writeString('transform', transformString(x, xUnit, y, yUnit, this.base.css, rotate, sx, sy));
         }
         this.written.add('transform');
     }
 
     private buildTypedTransform(): TypedTransform | null {
-        if (!this.map || !supportsTypedTransform()) return null;
-        try {
-            const baseComponents = createBaseComponents(this.base.parts);
-            if (!baseComponents) return null;
-            const translate = new CSSTranslate(new CSSUnitValue(0, 'px'), new CSSUnitValue(0, 'px'));
-            const rotate = new CSSRotate(new CSSUnitValue(0, 'deg'));
-            const scale = new CSSScale(1, 1);
-            const value = new CSSTransformValue([translate, ...baseComponents, rotate, scale]);
-            return { value, rotateAt: 1 + baseComponents.length, scaleAt: 2 + baseComponents.length, y: 0, xUnit: 'px', yUnit: 'px' };
-        } catch {
-            return null;
-        }
+        if (!this.map) return null;
+        return buildTransform(this.base.parts);
     }
 
-    private writeProperty(prop: string, v: Composed): void {
-        if (typeof v !== 'string' && this.map && supportsTypedUnits() && isTypedOMProperty(prop)) {
+    private writeNumber(prop: string, num: number, unit: string): void {
+        if (this.map && supportsTypedUnits() && isTypedOMProperty(prop)) {
             let unitValue = this.units.get(prop);
-            const unit = v.unit || 'number';
-            if (!unitValue || unitValue.unit !== unit) {
-                unitValue = new CSSUnitValue(v.num, unit);
+            const u = unit || 'number';
+            if (!unitValue || unitValue.unit !== u) {
+                unitValue = new CSSUnitValue(num, u);
                 this.units.set(prop, unitValue);
             } else {
-                unitValue.value = v.num;
+                unitValue.value = num;
             }
             this.map.set(prop, unitValue);
             this.strings.delete(prop);
         } else {
-            this.writeString(prop, typeof v === 'string' ? v : `${v.num}${v.unit}`);
+            this.writeString(prop, `${num}${unit}`);
         }
-        this.written.add(prop);
     }
 
     private writeString(prop: string, value: string): void {
@@ -268,21 +307,59 @@ export class ElementWriter {
     }
 }
 
+/** `translate <base parts> rotate scale` as a kept CSSTransformValue, or null when the engine can't build it. */
+function buildTransform(parts: BaseTransform['parts']): TypedTransform | null {
+    if (!supportsTypedTransform()) return null;
+    try {
+        const baseComponents = createBaseComponents(parts);
+        if (!baseComponents) return null;
+        const translate = new CSSTranslate(new CSSUnitValue(0, 'px'), new CSSUnitValue(0, 'px'));
+        const rotate = new CSSRotate(new CSSUnitValue(0, 'deg'));
+        const scale = new CSSScale(1, 1);
+        const value = new CSSTransformValue([translate, ...baseComponents, rotate, scale]);
+        return { value, rotateAt: 1 + baseComponents.length, scaleAt: 2 + baseComponents.length, y: 0, xUnit: 'px', yUnit: 'px' };
+    } catch {
+        return null;
+    }
+}
+
+/** True when `newer` has every property of `older`. */
+function covers(newer: Channel, older: Channel): boolean {
+    for (const prop in older.values) if (!(prop in newer.values)) return false;
+    return true;
+}
+
+const NONE = 0;
+const NUMBER = 1;
+const STRING = 2;
+
+/** Puts the composed parts into a kept CSSTransformValue. */
+function writeTypedTransform(t: TypedTransform, x: number, xUnit: string, y: number, yUnit: string, rotate: number, sx: number, sy: number): void {
+    writeTranslate(t, x, xUnit || 'px', y, yUnit || 'px');
+    ((t.value[t.rotateAt] as CSSRotate).angle as CSSUnitValue).value = rotate;
+    const scale = t.value[t.scaleAt] as CSSScale;
+    setNumberish(scale, 'x', sx);
+    setNumberish(scale, 'y', sy);
+}
+
+function transformString(x: number, xUnit: string, y: number, yUnit: string, baseCss: string, rotate: number, sx: number, sy: number): string {
+    const base = baseCss ? ` ${baseCss}` : '';
+    return `translate(${x}${xUnit}, ${y}${yUnit})${base} rotate(${rotate}deg) scale(${sx}, ${sy})`;
+}
+
 /**
  * Gameface bug (cohtml 3.1.2 and 3.2.0): on a CSSTranslate inside a CSSTransformValue,
  * changing `y` (its `.value`, or a new unit value) writes x instead, and y is never
  * drawn. Only a new CSSTranslate in the value's slot draws both. So x alone is changed
  * in place, and a change of y (or a unit) puts in a new component.
  */
-function writeTranslate(t: TypedTransform, x: NumericValue, y: NumericValue): void {
-    const xUnit = x.unit || 'px';
-    const yUnit = y.unit || 'px';
-    if (y.num === t.y && yUnit === t.yUnit && xUnit === t.xUnit) {
-        ((t.value[0] as CSSTranslate).x as CSSUnitValue).value = x.num;
+function writeTranslate(t: TypedTransform, x: number, xUnit: string, y: number, yUnit: string): void {
+    if (y === t.y && yUnit === t.yUnit && xUnit === t.xUnit) {
+        ((t.value[0] as CSSTranslate).x as CSSUnitValue).value = x;
         return;
     }
-    t.value[0] = new CSSTranslate(new CSSUnitValue(x.num, xUnit), new CSSUnitValue(y.num, yUnit));
-    t.y = y.num;
+    t.value[0] = new CSSTranslate(new CSSUnitValue(x, xUnit), new CSSUnitValue(y, yUnit));
+    t.y = y;
     t.xUnit = xUnit;
     t.yUnit = yUnit;
 }
@@ -293,6 +370,102 @@ function setNumberish(scale: CSSScale, axis: 'x' | 'y', v: number): void {
     if (current && typeof current === 'object' && 'value' in current) (current as CSSUnitValue).value = v;
     else scale[axis] = v;
 }
+
+/** One frame of a group's values, built once and set on every element of the group. */
+interface SharedFrame {
+    /** The shared CSSTransformValue, a transform string, or null when no transform part is animated. */
+    transform: CSSTransformValue | string | null;
+    props: { prop: string; unitValue: CSSUnitValue | null; str: string }[];
+}
+
+/**
+ * Typed OM objects every group's shared write mutates. `set` copies the value into the
+ * element (checked on cohtml 3.1.2, 3.2.0 and 3.3.1), so one set serves every group in
+ * turn, and the (0, 0) first-set workaround is paid once per page, not once per `play`.
+ */
+const shared: {
+    transform: TypedTransform | null | undefined;
+    setOnce: boolean;
+    units: Map<string, CSSUnitValue>;
+} = { transform: undefined, setOnce: false, units: new Map() };
+
+/**
+ * The group fast path (§14.4 "one tween per group"). When a `replace` channel is the
+ * only thing animating each of its elements, and none of them has a base transform,
+ * every element shows the same values: compose them once, mutate one shared set of
+ * Typed OM objects, and set that on each element. Elements that don't qualify (another
+ * channel, a base, already queued) are queued to compose and write on their own.
+ */
+function writeShared(channel: Channel): void {
+    const writers = channel.writers;
+    if (!channel.active || channel.composition !== 'replace' || writers.size < 2 || !supportsTypedTransform()) {
+        writers.forEach(markDirty);
+        return;
+    }
+
+    const values = channel.values;
+    const units = channel.units;
+    const state = shared;
+
+    const frame: SharedFrame = { transform: null, props: [] };
+    let animated = false;
+    let x = 0, xUnit = 'px', y = 0, yUnit = 'px', rotate = 0, scale = 1, scaleX = 1, scaleY = 1;
+    for (const prop in values) {
+        const v = values[prop];
+        if (!isTransformProp(prop)) {
+            if (typeof v === 'string') frame.props.push({ prop, unitValue: null, str: v });
+            else {
+                const unit = units[prop] || defaultUnit(prop);
+                if (supportsTypedUnits() && isTypedOMProperty(prop)) {
+                    const u = unit || 'number';
+                    let unitValue = state.units.get(prop);
+                    if (!unitValue || unitValue.unit !== u) state.units.set(prop, (unitValue = new CSSUnitValue(v, u)));
+                    else unitValue.value = v;
+                    frame.props.push({ prop, unitValue, str: '' });
+                } else {
+                    frame.props.push({ prop, unitValue: null, str: `${v}${unit}` });
+                }
+            }
+            continue;
+        }
+        if (typeof v === 'string') {
+            // A transform part as a string isn't something the composer handles either; let each element decide.
+            writers.forEach(markDirty);
+            return;
+        }
+        animated = true;
+        const unit = units[prop] || defaultUnit(prop);
+        switch (prop) {
+            case 'x': x = v; xUnit = unit; break;
+            case 'y': y = v; yUnit = unit; break;
+            case 'rotate': rotate = v; break;
+            case 'scale': scale = v; break;
+            case 'scaleX': scaleX = v; break;
+            case 'scaleY': scaleY = v; break;
+        }
+    }
+
+    if (animated) {
+        if (state.transform === undefined) state.transform = buildTransform([]);
+        // Same Gameface (0, 0) first-set bug as in writeTransform, for the shared value.
+        if (state.transform && (state.setOnce || x !== 0 || y !== 0)) {
+            writeTypedTransform(state.transform, x, xUnit, y, yUnit, rotate, scale * scaleX, scale * scaleY);
+            state.setOnce = true;
+            frame.transform = state.transform.value;
+        } else {
+            frame.transform = transformString(x, xUnit, y, yUnit, '', rotate, scale * scaleX, scale * scaleY);
+        }
+    }
+
+    writers.forEach((writer) => {
+        if (writer.canShare(channel)) writer.applyShared(frame);
+        else markDirty(writer);
+    });
+}
+
+setBeforeWrites(() => {
+    for (const channel of takeChangedChannels()) writeShared(channel);
+});
 
 const writers = new WeakMap<HTMLElement, ElementWriter>();
 

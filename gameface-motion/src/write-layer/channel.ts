@@ -1,5 +1,5 @@
 import type { ElementWriter } from './element-writer';
-import { markDirty } from './scheduler';
+import { schedule } from './scheduler';
 
 /**
  * A set of plain values anime.js tweens (anime.js is used for timing only, F-223).
@@ -28,6 +28,8 @@ export interface Channel {
     writers: Set<ElementWriter>;
     /** Called when the last writer lets go of the channel, so its tween can be cancelled. */
     onOrphan?: () => void;
+    /** Set while the channel waits for the next flush. */
+    queued?: boolean;
 }
 
 let nextSeq = 0;
@@ -36,7 +38,24 @@ export function createChannel(composition: 'replace' | 'add' = 'replace'): Chann
     return { values: {}, units: {}, composition, active: true, droppable: true, order: 0, seq: nextSeq++, writers: new Set() };
 }
 
-/** Schedules a write for every element the channel feeds. */
+const changed: Channel[] = [];
+
+/**
+ * Schedules a write for every element the channel feeds. The flush decides whether
+ * the group can share one write (one value set for all its elements) or each element
+ * composes on its own.
+ */
 export function channelChanged(channel: Channel): void {
-    channel.writers.forEach(markDirty);
+    if (channel.queued) return;
+    channel.queued = true;
+    changed.push(channel);
+    schedule();
+}
+
+/** The channels changed since the last flush; empties the list. */
+export function takeChangedChannels(): Channel[] {
+    const out = changed.slice();
+    changed.length = 0;
+    for (const channel of out) channel.queued = false;
+    return out;
 }
