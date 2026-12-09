@@ -246,7 +246,10 @@ describe('--json', () => {
         expect(json.recorded).toContainEqual(expect.objectContaining({
           id: 'Layout/Scroll', name: 'Scroll', version: '0.0.0', matches: false,
         }));
-        expect(readInstalled(dir)).toEqual({ Icon: track.VERSIONS.Icon, Scroll: '0.0.0' });
+        expect(readInstalled(dir)).toEqual({
+          Icon: { version: track.VERSIONS.Icon, release: track.registry.version },
+          Scroll: '0.0.0',
+        });
       });
     });
   });

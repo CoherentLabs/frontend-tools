@@ -28,6 +28,9 @@ function install(dir: string, files: Record<string, string>) {
 
 const read = (dir: string, rel: string) => fs.readFileSync(path.join(dir, rel), 'utf-8');
 
+/** What the CLI records for a component whose files match the served registry. */
+const recorded = (version: string) => ({ version, release: registry.version });
+
 // Non-interactive by necessity: the suite spawns the CLI without a TTY, so the
 // select prompt would never resolve. --yes takes the record-only branch.
 const track = (dir: string, ...args: string[]) =>
@@ -51,10 +54,10 @@ describe('track', () => {
 
     // Or expose them as constants and import here and place in registry too
     expect(readInstalled(dir)).toEqual({
-      Button: VERSIONS.Button,
-      Dropdown: VERSIONS.Dropdown,
-      Scroll: VERSIONS.Scroll,
-      Icon: VERSIONS.Icon,
+      Button: recorded(VERSIONS.Button),
+      Dropdown: recorded(VERSIONS.Dropdown),
+      Scroll: recorded(VERSIONS.Scroll),
+      Icon: recorded(VERSIONS.Icon),
     });
   });
 
@@ -65,7 +68,7 @@ describe('track', () => {
     await track(dir);
 
     expect(readInstalled(dir)!.Button).toBe('0.0.0');
-    expect(readInstalled(dir)!.Dropdown).toBe(VERSIONS.Dropdown);
+    expect(readInstalled(dir)!.Dropdown).toEqual(recorded(VERSIONS.Dropdown));
   });
 
   test('records a component as 0.0.0 when a file is missing but others remain', async () => {
@@ -108,7 +111,7 @@ describe('track', () => {
     await track(dir);
 
     expect(readInstalled(dir)!.Button).toBe('0.9.0');
-    expect(readInstalled(dir)!.Dropdown).toBe(VERSIONS.Dropdown);
+    expect(readInstalled(dir)!.Dropdown).toEqual(recorded(VERSIONS.Dropdown));
   });
 
   test('writes nothing when every present component is already tracked', async () => {
@@ -153,7 +156,7 @@ describe('track', () => {
 
     await track(dir);
 
-    expect(readInstalled(dir)!.Button).toBe(VERSIONS.Button);
+    expect(readInstalled(dir)!.Button).toEqual(recorded(VERSIONS.Button));
   });
 
   test('compares binary files byte for byte', async () => {
@@ -210,7 +213,7 @@ describe('resolve skips files that already match', () => {
     expect(fetched()).toHaveLength(0);
     expect(stdout).toContain('Everything already up to date');
     // The version is still corrected, even though no file moved
-    expect(readInstalled(dir)!.Button).toBe(VERSIONS.Button);
+    expect(readInstalled(dir)!.Button).toEqual(recorded(VERSIONS.Button));
     expect(read(dir, FILES.buttonTsx)).toBe(CONTENTS[FILES.buttonTsx]);
   });
 

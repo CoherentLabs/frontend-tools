@@ -1,4 +1,5 @@
 import http from 'node:http';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -27,12 +28,26 @@ export interface FixtureServer {
   close: () => Promise<void>;
 }
 
+/** What the fixture server serves for a file, by registry path. */
+export const servedContents = (filePath: string) => `// fixture contents for /${filePath}\n`;
+
+export const sha256 = (contents: string | Buffer) =>
+  crypto.createHash('sha256').update(contents).digest('hex');
+
 /**
  * Stands in for raw.githubusercontent.com. Serves the registry at
  * /registry.json and synthesises contents for every other path, so fixtures
  * only have to declare file paths, not file bodies.
+ *
+ * `releases` are older releases' registries, served at /<release>/registry.json.
+ * Any other /<release>/registry.json responds 404. /releases.json lists them,
+ * standing in for GitHub's list of releases.
  */
-export async function startFixtureServer(registry: unknown): Promise<FixtureServer> {
+export async function startFixtureServer(
+  registry: unknown,
+  opts: { releases?: Record<string, unknown> } = {},
+): Promise<FixtureServer> {
+  const releases = opts.releases ?? {};
   const hits: string[] = [];
   const state = {
     registryStatus: 200,
@@ -56,6 +71,25 @@ export async function startFixtureServer(registry: unknown): Promise<FixtureServ
       return;
     }
 
+    if (url === '/releases.json') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(Object.keys(releases)));
+      return;
+    }
+
+    const release = url.match(/^\/([^/]+)\/registry\.json$/)?.[1];
+    if (release !== undefined) {
+      if (!Object.hasOwn(releases, release)) {
+        res.writeHead(404, { 'content-type': 'text/plain' });
+        res.end('no such release');
+        return;
+      }
+
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(releases[release]));
+      return;
+    }
+
     const failStatus = state.failedFiles.get(url.replace(/^\//, ''));
     if (failStatus) {
       res.writeHead(failStatus, { 'content-type': 'text/plain' });
@@ -64,7 +98,7 @@ export async function startFixtureServer(registry: unknown): Promise<FixtureServ
     }
 
     res.writeHead(200, { 'content-type': 'text/plain' });
-    res.end(`// fixture contents for ${url}\n`);
+    res.end(servedContents(url.replace(/^\//, '')));
   });
 
   // Port 0 lets the OS pick a free one, so parallel test files never collide
@@ -82,6 +116,13 @@ export async function startFixtureServer(registry: unknown): Promise<FixtureServ
   };
 }
 
+/**
+ * A component's entry in package.json's `gameface-ui-components`: what the CLI
+ * writes now, or a plain version (written by an older gameface-cli, or by
+ * `track` for files that differ from the registry).
+ */
+export type Recorded = string | { version: string; release: string };
+
 /** A port with nothing listening on it, for simulating an unreachable host. */
 export const UNREACHABLE_URL = 'http://127.0.0.1:1';
 
@@ -94,7 +135,7 @@ export const UNREACHABLE_URL = 'http://127.0.0.1:1';
  */
 export function makeProject(opts: {
   dependencies?: Record<string, string>;
-  installed?: Record<string, string>;
+  installed?: Record<string, Recorded>;
   /** Indentation to write package.json with — '\t', 4, etc. Defaults to 2 spaces. */
   indent?: string | number;
 } = {}): string {
@@ -124,9 +165,18 @@ export function removeProject(dir: string) {
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
 }
 
-export function readInstalled(dir: string): Record<string, string> | undefined {
+export function readInstalled(dir: string): Record<string, Recorded> | undefined {
   const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf-8'));
   return pkg['gameface-ui-components'];
+}
+
+/** Puts files on disk at their registry paths, as an existing project would have them. */
+export function writeFiles(dir: string, files: Record<string, string>) {
+  for (const [rel, contents] of Object.entries(files)) {
+    const dest = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, contents);
+  }
 }
 
 export interface CliResult {
