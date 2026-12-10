@@ -97,11 +97,11 @@ const dropdownFromOld = (installed: Record<string, Recorded> = {}, ids: string[]
   ['Basic/Dropdown', 'Layout/Scroll', ...LIB_IDS, ...ids],
 );
 
-/** A row of the status note box, without its borders. */
+/** A row of the status note box, without its borders. clack draws them as │, or | where Unicode isn't supported. */
 function statusRow(stdout: string, name: string): string {
-  const line = stdout.split('\n').find(l => new RegExp(`^│\\s+${name}\\s+v`).test(l));
+  const line = stdout.split('\n').find(l => new RegExp(`^[│|]\\s+${name}\\s+v`).test(l));
   expect(line, `no status row for ${name} in:\n${stdout}`).toBeDefined();
-  return line!.replace(/^│/, '').replace(/│\s*$/, '').trim();
+  return line!.replace(/^[│|]/, '').replace(/[│|]\s*$/, '').trim();
 }
 
 beforeAll(async () => {
@@ -139,7 +139,8 @@ describe('Components record their release, and edits are visible', () => {
     test.each([
       { command: 'gameface-cli update --yes', args: ['update', '--yes'] },
       { command: 'gameface-cli add Dropdown --yes', args: ['add', 'Dropdown', '--yes'] },
-    ])('--yes overwrites edits and says so: $command', async ({ args }) => {
+      { command: 'gameface-cli update --hard', args: ['update', '--hard'] },
+    ])('--yes and --hard overwrite edits and say so: $command', async ({ args }) => {
       const dir = dropdownFromOld();
       edit(dir, P.dropdownTsx);
       edit(dir, P.scrollTsx);
@@ -199,6 +200,17 @@ describe('Components record their release, and edits are visible', () => {
       expect(statusRow(stdout, 'Dropdown')).toMatch(/· edited$/);
       expect(statusRow(stdout, 'Scroll')).toMatch(/· edits can't be checked$/);
     });
+
+    test('status suggests track for components recorded without their release', async () => {
+      // Plain 0.0.0 is track's own "matched no release", so only Scroll counts
+      const dir = project({ installed: { Scroll: '1.0.3', Button: '0.0.0' } });
+      writeFiles(dir, latestFiles(['Layout/Scroll', 'Basic/Button']));
+
+      const { stdout } = await run(dir, 'status');
+
+      expect(stdout).toContain('1 component was recorded without its release');
+      expect(stdout).toContain('gameface-cli track');
+    });
   });
 
   describe('track records each component at the release its files match', () => {
@@ -232,6 +244,16 @@ describe('Components record their release, and edits are visible', () => {
 
       expect(code).toBe(0);
       expect(readInstalled(dir)!.Scroll).toEqual(recorded);
+    });
+
+    test('track records a plain-version entry again, at the release its files match', async () => {
+      const dir = project({ installed: { Scroll: '1.0.2' } });
+      writeFiles(dir, { [track.FILES.scrollTsx]: oldContents(TRACK_OLD, track.FILES.scrollTsx) });
+
+      const { code } = await runAt(trackServer.url, dir, 'track', '--json');
+
+      expect(code).toBe(0);
+      expect(readInstalled(dir)!.Scroll).toEqual({ version: '1.0.2', release: TRACK_OLD });
     });
   });
 });

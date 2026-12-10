@@ -104,18 +104,34 @@ describe('track', () => {
     expect(read(dir, FILES.buttonTsx)).toBe(mine);
   });
 
-  test('leaves entries that are already tracked untouched', async () => {
+  test('leaves entries that record a release untouched', async () => {
+    // Not what track would record for these files, so a rewrite would show
+    const kept = { version: '0.9.0', release: registry.version };
+    const dir = project({ installed: { Button: kept } });
+    install(dir, pristine());
+
+    await track(dir);
+
+    expect(readInstalled(dir)!.Button).toEqual(kept);
+    expect(readInstalled(dir)!.Dropdown).toEqual(recorded(VERSIONS.Dropdown));
+  });
+
+  test('records a plain-version entry again, at the release its files match', async () => {
     const dir = project({ installed: { Button: '0.9.0' } });
     install(dir, pristine());
 
     await track(dir);
 
-    expect(readInstalled(dir)!.Button).toBe('0.9.0');
-    expect(readInstalled(dir)!.Dropdown).toEqual(recorded(VERSIONS.Dropdown));
+    expect(readInstalled(dir)!.Button).toEqual(recorded(VERSIONS.Button));
   });
 
   test('writes nothing when every present component is already tracked', async () => {
-    const installed = { Button: VERSIONS.Button, Dropdown: VERSIONS.Dropdown, Scroll: VERSIONS.Scroll, Icon: VERSIONS.Icon };
+    const installed = {
+      Button: recorded(VERSIONS.Button),
+      Dropdown: recorded(VERSIONS.Dropdown),
+      Scroll: recorded(VERSIONS.Scroll),
+      Icon: recorded(VERSIONS.Icon),
+    };
     const dir = project({ installed });
     install(dir, pristine());
     const before = readRawPackageJson(dir);

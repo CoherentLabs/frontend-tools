@@ -1,5 +1,5 @@
 import path from 'node:path'
-import type { RegistryEntry } from './types.js'
+import type { InstalledRecord, RecordedEntry, RegistryEntry } from './types.js'
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 
@@ -38,6 +38,18 @@ export function findComponentId(name: string, components: Record<string, Registr
   return Object.keys(components).find(id => components[id].name?.toLowerCase() === name.toLowerCase());
 }
 
+/** Every entry the roots need, libs included: each root, then its dependencies, depth first. */
+export function closureOf(entries: Record<string, RegistryEntry>, rootIds: string[]): string[] {
+  const seen = new Set<string>();
+  const visit = (id: string) => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    entries[id].dependsOn.forEach(visit);
+  };
+  rootIds.forEach(visit);
+  return [...seen];
+}
+
 /**
  * Collapses file paths to the distinct directories they live under, for the
  * "Modified:" summary. There is no single common prefix once entries reach
@@ -65,8 +77,13 @@ export function matchesHash(filePath: string, expected: string): boolean {
 }
 
 
-export function findInstalledComponent(installedComponents: Record<string, string>, name: string): string | undefined {
+export function findInstalledComponent(installedComponents: Record<string, RecordedEntry>, name: string): string | undefined {
   return Object.keys(installedComponents).find(n => n.toLowerCase() === name.toLowerCase());
+}
+
+/** Reads a recorded entry. A plain version, from an older CLI or `track`, has no release. */
+export function recordOf(entry: RecordedEntry): InstalledRecord {
+  return typeof entry === 'string' ? { version: entry, release: null } : entry;
 }
 
 const SETUP_STEPS = [
