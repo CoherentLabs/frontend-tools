@@ -1,11 +1,16 @@
-import type { AnimationParams, EasingParam } from 'animejs';
+import { animate } from 'animejs/animation';
+import type { AnimationParams, EasingParam, JSAnimation } from 'animejs';
+import { normalizeTrack } from './define';
 import { resolveEase } from './easing';
-import type { AnimationDef, Keyframe, KeyframeValue, SlotEntryObject } from './types';
-import { defaultUnit, isTransformProp, isToken, parseNumeric, toDegrees, type NumericValue } from './values';
+import type { AnimationDef, KeyframeValue, SlotEntryObject } from './types';
+import { defaultUnit, isToken, parseNumeric, toDegrees, type NumericValue } from './values';
 import type { Channel } from './write-layer/channel';
 
-/** What the element shows now, for `from: "current"`. */
-export type CurrentValue = (prop: string) => NumericValue | string;
+/**
+ * What the element shows now, for `from: "current"`. With `absolute`, rotate and scale include
+ * the element's base (an absolute track starts from the final value, not the offset).
+ */
+export type CurrentValue = (prop: string, absolute?: boolean) => NumericValue | string;
 
 interface Segment {
     from?: number | string;
@@ -71,16 +76,14 @@ export function buildAnimation(def: AnimationDef, entry: SlotEntryObject, channe
     const params: Record<string, unknown> = {};
 
     for (const prop of Object.keys(def.tracks)) {
-        const keyframes: Keyframe[] = def.tracks[prop].slice().sort((a, b) => a.at - b.at);
+        const { keyframes, absolute } = normalizeTrack(prop, def.tracks[prop], def.duration);
         if (!keyframes.length) continue;
+        // The writer turns these into offsets on the element's base (rotate: minus, scale: divided).
+        if (absolute) (channel.absolute ??= {})[prop] = true;
 
         const first = keyframes[0];
-        if (first.relative === false && isTransformProp(prop)) {
-            warnOnce(`Absolute transform tracks ("${prop}") are not supported yet; played as relative.`);
-        }
-
         const startRaw = first.from === 'current' || (first.from === undefined && first.to === undefined)
-            ? current(prop)
+            ? current(prop, absolute)
             : (first.from ?? first.to) as KeyframeValue;
         const start = toChannelValue(prop, startRaw, channel);
         channel.values[prop] = start;
@@ -100,8 +103,13 @@ export function buildAnimation(def: AnimationDef, entry: SlotEntryObject, channe
         }
         if (!segments.length) segments.push({ to: start, duration: def.duration * scale, ease: defaultEase });
 
+        // The wait before the first keyframe (its `at` plus the entry's delay) is a segment that holds
+        // the start value, not a tween delay: while the first tween waits out a delay, anime.js already
+        // shows the start of the next one (with `y: ['0px', '-20px', '0px']` and a stagger, the
+        // elements still waiting jumped to -20px).
+        const wait = first.at * scale + delay;
+        if (wait > 0) segments.unshift({ to: start, duration: wait, ease: 'linear' });
         segments[0].from = start;
-        segments[0].delay = first.at * scale + delay;
         params[prop] = segments;
     }
 
@@ -117,6 +125,20 @@ export function buildAnimation(def: AnimationDef, entry: SlotEntryObject, channe
 /** True when any track starts from the element's current value, so a group can't share one channel. */
 export const readsCurrent = (def: AnimationDef): boolean =>
     Object.keys(def.tracks).some((prop) => {
-        const first = def.tracks[prop].slice().sort((a, b) => a.at - b.at)[0];
+        const first = normalizeTrack(prop, def.tracks[prop], def.duration).keyframes[0];
         return !!first && (first.from === 'current' || (first.from === undefined && first.to === undefined));
     });
+
+/**
+ * Creates the anime.js animation that tweens a channel. While anime.js builds keyframe tweens, it
+ * writes the start value of the later keyframes into the object (`y: ['0px', '-20px', '0px']` left
+ * `-20` in the channel), and the first write, which comes before anime.js renders a frame, showed
+ * that for one frame. The values `buildAnimation` set are put back, so the first write shows the
+ * first frame.
+ */
+export function createAnimation(values: Channel['values'], params: AnimationParams): JSAnimation {
+    const first = { ...values };
+    const anim = animate(values, params);
+    Object.assign(values, first);
+    return anim;
+}

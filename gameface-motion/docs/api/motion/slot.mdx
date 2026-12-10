@@ -1,0 +1,53 @@
+---
+title: 'motion.slot()'
+sidebar:
+    label: 'slot()'
+    order: 12
+---
+
+```ts
+motion.slot(el: HTMLElement, name: 'show' | 'hide' | 'loop' | 'create' | 'destroy'): Promise<boolean>
+```
+
+Plays one of the element's slots. Unlike [show](/gameface-motion/api/motion/show/) and
+[hide](/gameface-motion/api/motion/hide/), it doesn't change `display`, so use it when you show and
+hide the element some other way, for example when a framework adds and removes it.
+
+## Parameters
+
+| Parameter | Type | Description |
+|---|---|---|
+| `el` | `HTMLElement` | The element. |
+| `name` | `string` | The slot to play. See the table below. |
+
+| Slot | What happens |
+|---|---|
+| `'show'` | Plays the `show` slot, then starts `loop`. A running hide is reversed instead. |
+| `'create'` | Plays the `create` slot, or `show` if there is no `create` slot, then starts `loop`. Use it when the element is first added. |
+| `'hide'` | Stops `loop` and `show`, then plays the `hide` slot. |
+| `'destroy'` | Like `'hide'`, but plays the `destroy` slot if there is one. Use it before the element is removed. |
+| `'loop'` | Plays the `loop` slot. |
+
+## Returns
+
+A `Promise<boolean>`: `true` when the slot ran to its end, `false` when it was interrupted. A slot
+with nothing in it resolves to `true`.
+
+## Example
+
+```ts
+// An item added to a list by your own code:
+list.append(item);
+await motion.slot(item, 'create');
+
+// …and removed again:
+if (await motion.slot(item, 'destroy')) {
+    item.remove();
+    motion.release(item);
+}
+```
+
+## See also
+
+- [trigger](/gameface-motion/api/motion/trigger/) for custom slots
+- [Slots and triggers](/gameface-motion/concepts/slots-and-triggers/)

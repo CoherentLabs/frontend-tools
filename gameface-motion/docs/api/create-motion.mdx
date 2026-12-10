@@ -1,0 +1,90 @@
+---
+title: createMotion
+sidebar:
+    order: 1
+---
+
+```ts
+import { createMotion } from 'gameface-motion';
+
+const motion = createMotion({ root, data, library, resolve, props });
+```
+
+`createMotion` creates a motion instance for one screen or component. The instance knows where the
+screen's elements are (its `root`), which animations exist (the `library`) and how the screen
+should use them (its motion data, the `data` option). Everything the screen plays goes through it, which also
+means one call to `destroy()` cleans it all up when the screen closes.
+
+## Options
+
+| Option | Type | Required | Description |
+|---|---|---|---|
+| `root` | `HTMLElement \| () => HTMLElement` | yes | The element that contains the screen. Elements are looked up by id only inside it. If you pass a function, it is called when the root is needed, which helps when the root is created after the motion instance. |
+| `library` | `Library` | yes | The animations the screen can play, loaded from an `animations.json` file or built with [defineLibrary](/gameface-motion/api/functions/define-library/). |
+| `data` | `MotionData` | no | The screen's motion data: base values, slots, states and timelines. Leave it out if the screen only plays animations from code. |
+| `resolve` | `(id, root) => HTMLElement[]` | no | Finds the elements that belong to an id. By default, these are the elements inside the root whose `data-gf-id` or `data-gf-iid` equals the id. Pass your own function when some elements live outside the root. |
+| `props` | `() => Record<string, SlotEntry \| SlotEntry[]>` | no | Supplies the values of slot entries written as `{ prop: 'name' }`, so a component can let its user choose which animation a slot plays. |
+
+## Example
+
+```ts
+import { createMotion } from 'gameface-motion';
+import { library } from './animations';
+
+const menu = document.querySelector<HTMLElement>('.pause-menu')!;
+const motion = createMotion({ root: menu, library });
+
+await motion.show(menu);
+motion.play(menu.querySelector<HTMLElement>('.resume-button')!, 'pulse');
+
+// when the menu closes for good:
+motion.destroy();
+```
+
+## Methods
+
+The instance has the methods below. Every method that plays something returns a
+`Promise<boolean>`: `true` when everything ran to its end, `false` when something interrupted it,
+for example a `stop` or a `hide` started before a `show` finished. This lets you continue only when
+an animation really completed.
+
+### Playing
+
+| Method | Description |
+|---|---|
+| [play(el, entry)](/gameface-motion/api/motion/play/) | Plays a library animation, an inline animation or a timeline on one or more elements. |
+| [animate(targets, tracks, options?)](/gameface-motion/api/motion/animate/) | Plays an animation written in code and returns a handle to pause, seek or stop it. |
+| [stop(el)](/gameface-motion/api/motion/stop/) | Stops what is playing on the element and leaves it where it is. |
+| [reverse(el)](/gameface-motion/api/motion/reverse/) | Plays what is playing on the element backwards. |
+
+### Slots and states
+
+| Method | Description |
+|---|---|
+| [show(el)](/gameface-motion/api/motion/show/) | Makes the element visible, plays its `show` slot, then its `loop` slot. |
+| [hide(el)](/gameface-motion/api/motion/hide/) | Plays the element's `hide` slot, then sets `display: none`. |
+| [slot(el, name)](/gameface-motion/api/motion/slot/) | Plays one slot without changing `display`. |
+| [trigger(name, id?)](/gameface-motion/api/motion/trigger/) | Plays a custom trigger on every element that has it. |
+| [transition(group, from, to)](/gameface-motion/api/motion/transition/) | Animates a state group from one state to another. |
+
+### Timelines
+
+| Method | Description |
+|---|---|
+| [timeline(name)](/gameface-motion/api/motion/timeline/) | Returns a [timeline](/gameface-motion/api/timeline/) from the motion data. |
+| [createTimeline()](/gameface-motion/api/motion/create-timeline/) | Starts a timeline built in code. |
+
+### Events and previews
+
+| Method | Description |
+|---|---|
+| [onEnd(name, fn)](/gameface-motion/api/motion/on-end/) | Calls `fn` every time the named animation or timeline finishes. |
+| [seek(target, ms)](/gameface-motion/api/motion/seek/) | Shows an animation or a timeline at a given time, without playing it. |
+
+### Cleanup
+
+| Method | Description |
+|---|---|
+| [release(el)](/gameface-motion/api/motion/release/) | Forgets an element that is about to be removed. |
+| [clearMotion()](/gameface-motion/api/motion/clear-motion/) | Stops everything and removes the styles the library wrote. |
+| [destroy()](/gameface-motion/api/motion/destroy/) | `clearMotion()`, plus forgets timelines and listeners. Call it when the screen closes. |

@@ -201,4 +201,112 @@ describe('Timeline', () => {
         assert.strictEqual(result.hasTransform, false);
         assert.strictEqual(result.hasOpacity, false);
     });
+    it('Should resolve play true at its end, and false when stopped or played again first', async () => {
+        const result = await gf.executeScript(async () => {
+            const timeline = motion.timeline('trim-end');
+            const ended = await timeline.play();
+            const first = timeline.play();
+            const second = timeline.play();   // played again before the first ended
+            timeline.stop();
+            return { ended, first: await first, second: await second };
+        });
+
+        assert.deepStrictEqual(result, { ended: true, first: false, second: false });
+    });
+
+    it('Should wait for a timeline in a show slot', async () => {
+        const result = await gf.executeScript(async () => {
+            const t0 = performance.now();
+            const shown = await motion.show(el('h1'));   // h1-in: move-right stretched to 300 ms
+            return { shown, ms: performance.now() - t0, x: composed('h1').x };
+        });
+
+        assert.strictEqual(result.shown, true);
+        assert(result.ms >= 250, `waited ${result.ms} ms`);
+        assert.strictEqual(result.x, 40);
+    });
+
+    it('Should hide an element only after its hide timeline ends', async () => {
+        const result = await gf.executeScript(async () => {
+            await motion.show(el('h1'));
+            const hiding = motion.hide(el('h1'));
+            await frames(2);
+            const during = el('h1').style.display;
+            const hidden = await hiding;
+            return { during, hidden, display: el('h1').style.display, x: composed('h1').x };
+        });
+
+        assert.strictEqual(result.during, '');
+        assert.strictEqual(result.hidden, true);
+        assert.strictEqual(result.display, 'none');
+        assert.strictEqual(result.x, -40);
+    });
+
+    it('Should stop the hide timeline when the element is shown again', async () => {
+        const result = await gf.executeScript(async () => {
+            await motion.show(el('h1'));
+            const hiding = motion.hide(el('h1'));
+            await frames(2);
+            const showing = motion.show(el('h1'));
+            const hidden = await hiding;
+            const shown = await showing;
+            return { hidden, shown, display: el('h1').style.display, x: composed('h1').x };
+        });
+
+        assert.deepStrictEqual(result, { hidden: false, shown: true, display: '', x: 40 });
+    });
+
+    it('Should place clips added in code one after another', async () => {
+        const result = await gf.executeScript(() => {
+            const timeline = motion.createTimeline()
+                .add('c1', 'move-right')                                // 0 to 200
+                .add(() => el('b1'), 'spin', { at: '+=0', hold: 'both' })  // 200 to 600
+                .add(el('a1'), 'slide-up', { at: '-=100', ease: 'outQuad' }); // 500 to 800
+            return { duration: timeline.duration, json: timeline.toJSON() };
+        });
+
+        assert.strictEqual(result.duration, 800);
+        assert.deepStrictEqual(result.json, {
+            tracks: [
+                { target: 'c1', clips: [{ id: 'c1', animation: 'move-right', start: 0 }] },
+                { target: 'b1', clips: [{ id: 'c2', animation: 'spin', start: 200, hold: 'both' }] },
+                { target: 'a1', clips: [{ id: 'c3', animation: 'slide-up', start: 500, ease: 'outQuad' }] },
+            ],
+        });
+    });
+
+    it('Should play a code timeline with an inline animation, which a motion file cannot hold', async () => {
+        const result = await gf.executeScript(async () => {
+            const timeline = motion.createTimeline().add(() => el('c1'), { duration: 100, ease: 'linear', tracks: { x: [0, '30px'] } });
+            const done = await timeline.play();
+            let error = '';
+            try {
+                timeline.toJSON();
+            } catch (e) {
+                error = e.message;
+            }
+            return { done, x: composed('c1').x, error };
+        });
+
+        assert.strictEqual(result.done, true);
+        assert.strictEqual(result.x, 30);
+        assert(result.error.indexOf('inline animation') > -1, result.error);
+    });
+
+    it('Should show a code timeline the same as the same timeline from the motion file', async () => {
+        const result = await gf.executeScript(() => {
+            const at = (t) => ({ a1: composed('a1'), b1: composed('b1'), c1: composed('c1') });
+            const code = motion.createTimeline()
+                .add('a1', 'slide-up', { at: 0, hold: 'after' })
+                .add('b1', 'spin', { at: 300, hold: 'both' })
+                .add('c1', 'move-right', { at: 500, hold: 'after' });
+            code.seek(600);
+            const fromCode = at();
+            motion.clearMotion();
+            motion.seek({ timeline: 'three-clips' }, 600);
+            return { fromCode, fromFile: at() };
+        });
+
+        assert.deepStrictEqual(result.fromCode, result.fromFile);
+    });
 });

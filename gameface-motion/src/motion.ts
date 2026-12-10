@@ -1,20 +1,25 @@
-import { animate } from 'animejs/animation';
+import { stagger as animeStagger } from 'animejs/utils';
 import type { AnimationParams, JSAnimation } from 'animejs';
-import { buildAnimation, readsCurrent, toChannelValue } from './animation';
+import { buildAnimation, createAnimation, readsCurrent, toChannelValue } from './animation';
+import { toAnimationDef } from './define';
 import { resolveEase } from './easing';
-import { createTimelineRunner, type TimelineRunner } from './timeline';
+import { createTimelineRunner, trimRange, type RunnerClip, type RunnerDef, type TimelineContext, type TimelineRunner } from './timeline';
 import type {
-    AnimationDef, ElementId, KeyframeValue, Motion, MotionOptions, SeekTarget,
-    SlotEntry, SlotEntryObject, SlotName,
+    AnimateDef, AnimateHandle, AnimateOptions, AnimateTargets, AnimationDef, AnimationInput, ElementId, ElementSlots,
+    KeyframeValue, Motion, MotionData, MotionOptions, PlayEntry, PropName, SeekTarget, SlotEntryObject, SlotName,
+    TimelineBuilder, TimelineDef, TimelineTarget, TrackInput,
 } from './types';
 import { channelChanged, createChannel, type Channel } from './write-layer/channel';
 import { getWriter, type ElementWriter } from './write-layer/element-writer';
 import { flush } from './write-layer/scheduler';
 
-type PlayKind = SlotName | 'custom' | 'state' | 'play' | 'preview';
+type PlayKind = SlotName | 'custom' | 'state' | 'play' | 'preview' | 'animate';
 
 interface Playback {
+    /** The library name; empty for an inline animation. */
     name: string;
+    /** What plays: the same object for every play of a library animation. */
+    def: AnimationDef | null;
     kind: PlayKind;
     anim: JSAnimation;
     channel: Channel;
@@ -37,6 +42,14 @@ interface ResolvedEntry {
 
 const ID_ATTRIBUTES = ['data-gf-iid', 'data-gf-id'];
 
+/** Slots that can be written in the markup: `data-motion-show="slide-up"` (names, comma or space separated). */
+const ATTRIBUTE_SLOTS = ['show', 'hide', 'loop', 'create', 'destroy'] as const;
+
+const EMPTY_DATA: MotionData = { schemaVersion: 1 };
+
+const isInline = (entry: unknown): entry is AnimationInput =>
+    typeof entry === 'object' && entry !== null && 'tracks' in entry;
+
 /** `[data-gf-id]` / `[data-gf-iid]` inside the root, the root included (§23.1, D-57, D-58). */
 function defaultResolve(id: ElementId, root: HTMLElement): HTMLElement[] {
     const found: HTMLElement[] = [];
@@ -48,6 +61,9 @@ function defaultResolve(id: ElementId, root: HTMLElement): HTMLElement[] {
     }
     return found;
 }
+
+const isElement = (target: AnimateTargets): target is HTMLElement =>
+    typeof (target as HTMLElement).nodeType === 'number';
 
 function deferred(): { promise: Promise<boolean>; settle: (completed: boolean) => void } {
     let settle!: (completed: boolean) => void;
@@ -62,7 +78,8 @@ function deferred(): { promise: Promise<boolean>; settle: (completed: boolean) =
  * and `clearMotion` on it directly (20 View §5.7).
  */
 export function createMotion(options: MotionOptions): Motion {
-    const { data, library } = options;
+    const { library } = options;
+    const data = options.data ?? EMPTY_DATA;
     const getRoot = (): HTMLElement | null => (typeof options.root === 'function' ? options.root() : options.root) ?? null;
     const resolve = (id: ElementId): HTMLElement[] => {
         const root = getRoot();
@@ -74,6 +91,10 @@ export function createMotion(options: MotionOptions): Motion {
     const owned = new Set<Channel>();
     const locks = new Map<HTMLElement, number>();
     const timelines = new Map<string, TimelineRunner>();
+    /** Timelines built in code (`createTimeline`), stopped and released with the named ones. */
+    const built = new Set<TimelineRunner>();
+    /** Timelines an element's own slots started, so showing or hiding it again can stop them. */
+    const slotTimelines = new Map<HTMLElement, TimelineRunner[]>();
     const previews = new Map<HTMLElement, Playback>();
     const endListeners = new Map<string, Set<() => void>>();
 
@@ -84,6 +105,17 @@ export function createMotion(options: MotionOptions): Motion {
         if (!table) return undefined;
         for (const id of idsOf(el)) if (id in table) return table[id];
         return undefined;
+    }
+
+    /** The element's slots: from the motion file, with `data-motion-*` attributes on top. */
+    function slotsOf(el: HTMLElement): ElementSlots | undefined {
+        const fromData = lookup(data.elements, el);
+        let fromMarkup: ElementSlots | undefined;
+        for (const slot of ATTRIBUTE_SLOTS) {
+            const names = el.getAttribute(`data-motion-${slot}`);
+            if (names) (fromMarkup ??= {})[slot] = names.split(/[\s,]+/).filter(Boolean);
+        }
+        return fromMarkup ? { ...fromData, ...fromMarkup } : fromData;
     }
 
     const writerFor = (el: HTMLElement): ElementWriter => getWriter(el, lookup(data.base, el));
@@ -101,11 +133,21 @@ export function createMotion(options: MotionOptions): Motion {
         endListeners.get(name)?.forEach((fn) => fn());
     }
 
-    function resolveEntries(entries: SlotEntry | SlotEntry[] | undefined, out: ResolvedEntry[] = [], depth = 0): ResolvedEntry[] {
+    /** Library names, entries with overrides, props and inline animations; timelines go to `timelineNames`. */
+    function resolveEntries(entries: PlayEntry | PlayEntry[] | undefined, out: ResolvedEntry[] = [], depth = 0, timelineNames?: string[]): ResolvedEntry[] {
         if (!entries) return out;
         for (const raw of Array.isArray(entries) ? entries : [entries]) {
             if (typeof raw === 'object' && 'prop' in raw) {
-                if (depth < 4) resolveEntries(options.props?.()[raw.prop], out, depth + 1);
+                if (depth < 4) resolveEntries(options.props?.()[raw.prop], out, depth + 1, timelineNames);
+                continue;
+            }
+            if (typeof raw === 'object' && 'timeline' in raw) {
+                if (timelineNames) timelineNames.push(raw.timeline);
+                else console.warn(`[gameface-motion] Timeline "${raw.timeline}" can't be used here.`);
+                continue;
+            }
+            if (isInline(raw)) {
+                out.push({ name: '', def: toAnimationDef(raw), entry: { animation: '' } });
                 continue;
             }
             const entry: SlotEntryObject = typeof raw === 'string' ? { animation: raw } : raw;
@@ -128,7 +170,7 @@ export function createMotion(options: MotionOptions): Motion {
         active.delete(pb);
         if (pb.clearOnEnd) Array.from(pb.channel.writers).forEach((w) => w.remove(pb.channel));
         pb.settle(completed);
-        if (completed && !pb.reversed) emitEnd(pb.name);
+        if (completed && !pb.reversed && pb.name) emitEnd(pb.name);
     }
 
     /**
@@ -136,9 +178,9 @@ export function createMotion(options: MotionOptions): Motion {
      * only its channel. Playing it again can then reuse the channel: a new channel would drop
      * this one from every element and end up in the same place, element by element.
      */
-    function replayable(els: HTMLElement[], name: string, kind: PlayKind): Playback | undefined {
+    function replayable(els: HTMLElement[], def: AnimationDef, kind: PlayKind): Playback | undefined {
         for (const pb of active) {
-            if (pb.name !== name || pb.kind !== kind || pb.clearOnEnd || pb.els.length !== els.length) continue;
+            if (pb.def !== def || pb.kind !== kind || pb.clearOnEnd || pb.els.length !== els.length) continue;
             const channel = pb.channel;
             if (channel.composition !== 'replace' || !channel.droppable || channel.writers.size !== els.length) continue;
             let same = true;
@@ -149,13 +191,13 @@ export function createMotion(options: MotionOptions): Motion {
     }
 
     /** Starts one tween set on a group of elements sharing one channel (§14.4). */
-    function start(els: HTMLElement[], name: string, kind: PlayKind, channel: Channel, params: AnimationParams, opts: { clearOnEnd?: boolean; autoplay?: boolean; attached?: boolean } = {}): Playback {
+    function start(els: HTMLElement[], name: string, kind: PlayKind, channel: Channel, params: AnimationParams, opts: { clearOnEnd?: boolean; autoplay?: boolean; attached?: boolean; def?: AnimationDef } = {}): Playback {
         const { promise, settle } = deferred();
         const pb: Playback = {
-            name, kind, channel, els: els.slice(), clearOnEnd: !!opts.clearOnEnd,
+            name, def: opts.def ?? null, kind, channel, els: els.slice(), clearOnEnd: !!opts.clearOnEnd,
             ended: false, reversed: false, done: promise, settle, anim: null as unknown as JSAnimation,
         };
-        pb.anim = animate(channel.values, {
+        pb.anim = createAnimation(channel.values, {
             ...params,
             autoplay: opts.autoplay ?? true,
             onRender: () => channelChanged(channel),
@@ -173,24 +215,62 @@ export function createMotion(options: MotionOptions): Motion {
 
     function startEntry(els: HTMLElement[], r: ResolvedEntry, kind: PlayKind, autoplay = true): Playback {
         // Played again on the same group: restart on the same channel (no element changes).
-        const again = autoplay && !readsCurrent(r.def) ? replayable(els, r.name, kind) : undefined;
+        const again = autoplay && !readsCurrent(r.def) ? replayable(els, r.def, kind) : undefined;
         if (again) {
             again.anim.cancel();
             end(again, false);
-            const built = buildAnimation(r.def, r.entry, again.channel, () => ({ num: 0, unit: '' }));
-            return start(els, r.name, kind, again.channel, built.params, { autoplay, attached: true });
+            const params = buildAnimation(r.def, r.entry, again.channel, () => ({ num: 0, unit: '' })).params;
+            return start(els, r.name, kind, again.channel, params, { autoplay, attached: true, def: r.def });
         }
         const writer = writerFor(els[0]);
         const channel = createChannel();
-        const built = buildAnimation(r.def, r.entry, channel, (p) => writer.current(p));
-        return start(els, r.name, kind, channel, built.params, { autoplay });
+        const params = buildAnimation(r.def, r.entry, channel, (p, abs) => writer.current(p, abs)).params;
+        return start(els, r.name, kind, channel, params, { autoplay, def: r.def });
     }
 
-    /** Plays entries on elements; entries of one slot play together. Elements in a playing timeline are skipped (§14.3). */
-    function playOn(els: HTMLElement[], entries: SlotEntry | SlotEntry[] | undefined, kind: PlayKind): Promise<boolean> {
+    /**
+     * Plays a timeline from a slot or trigger. The slot waits for the whole timeline (§16); a
+     * slot of the same element played later (show during a hide timeline) stops it.
+     */
+    function playSlotTimeline(els: HTMLElement[], name: string, kind: PlayKind): Promise<boolean> {
+        let runner: TimelineRunner;
+        try {
+            runner = getTimeline(name);
+        } catch (error) {
+            console.warn((error as Error).message);
+            return Promise.resolve(false);
+        }
+        const fromSlot = kind !== 'play' && kind !== 'custom';
+        if (fromSlot) for (const el of els) slotTimelines.set(el, (slotTimelines.get(el) ?? []).concat(runner));
+        return runner.play().then((completed) => {
+            if (fromSlot) {
+                for (const el of els) {
+                    const left = (slotTimelines.get(el) ?? []).filter((r) => r !== runner);
+                    if (left.length) slotTimelines.set(el, left);
+                    else slotTimelines.delete(el);
+                }
+            }
+            return completed;
+        });
+    }
+
+    /** Stops the timelines the element's own slots started (it is shown or hidden again). */
+    function stopSlotTimelines(el: HTMLElement): void {
+        const running = slotTimelines.get(el);
+        if (!running) return;
+        slotTimelines.delete(el);
+        running.forEach((runner) => runner.stop());
+    }
+
+    /**
+     * Plays entries on elements; entries of one slot play together. Elements in a playing timeline
+     * are skipped (§14.3). Timelines in the entries start after the animations, so they win.
+     */
+    function playOn(els: HTMLElement[], entries: PlayEntry | PlayEntry[] | undefined, kind: PlayKind): Promise<boolean> {
         const free = els.filter((el) => !isLocked(el));
-        const resolved = resolveEntries(entries);
-        if (!free.length || !resolved.length) return Promise.resolve(free.length > 0);
+        const timelineNames: string[] = [];
+        const resolved = resolveEntries(entries, [], 0, timelineNames);
+        if (!free.length || (!resolved.length && !timelineNames.length)) return Promise.resolve(free.length > 0);
 
         const runs: Promise<boolean>[] = [];
         for (const r of resolved) {
@@ -198,6 +278,7 @@ export function createMotion(options: MotionOptions): Motion {
             const groups = free.length > 1 && readsCurrent(r.def) ? free.map((el) => [el]) : [free];
             for (const group of groups) runs.push(startEntry(group, r, kind).done);
         }
+        for (const name of timelineNames) runs.push(playSlotTimeline(free, name, kind));
         return Promise.all(runs).then((results) => results.every(Boolean));
     }
 
@@ -227,13 +308,15 @@ export function createMotion(options: MotionOptions): Motion {
     }
 
     function startLoop(el: HTMLElement): void {
-        const loop = lookup(data.elements, el)?.loop;
+        const loop = slotsOf(el)?.loop;
         if (loop?.length && !isLocked(el)) void playOn([el], loop, 'loop');
     }
 
     async function runSlot(el: HTMLElement, slot: SlotName): Promise<boolean> {
+        // Shown during its hide timeline, or hidden during its show timeline: that timeline stops.
+        if (slot === 'show' || slot === 'create' || slot === 'hide' || slot === 'destroy') stopSlotTimelines(el);
         if (isLocked(el)) return false;
-        const slots = lookup(data.elements, el);
+        const slots = slotsOf(el);
 
         switch (slot) {
             case 'show':
@@ -285,27 +368,152 @@ export function createMotion(options: MotionOptions): Motion {
         if (timeline) return timeline;
         const def = data.timelines?.[name];
         if (!def) throw new Error(`[gameface-motion] Timeline "${name}" is not in this motion file.`);
-        timeline = createTimelineRunner(name, def, {
-            library,
-            resolve,
-            writerFor,
-            lock(el) {
-                stopEl(el);
-                locks.set(el, (locks.get(el) ?? 0) + 1);
-            },
-            unlock(el) {
-                const count = (locks.get(el) ?? 1) - 1;
-                if (count > 0) locks.set(el, count);
-                else locks.delete(el);
-            },
-            emitEnd,
-        });
+        timeline = createTimelineRunner(name, def, timelineContext);
         timelines.set(name, timeline);
         return timeline;
     }
 
+    const timelineContext: TimelineContext = {
+        library,
+        resolve,
+        writerFor,
+        lock(el) {
+            stopEl(el);
+            locks.set(el, (locks.get(el) ?? 0) + 1);
+        },
+        unlock(el) {
+            const count = (locks.get(el) ?? 1) - 1;
+            if (count > 0) locks.set(el, count);
+            else locks.delete(el);
+        },
+        emitEnd,
+    };
+
+    /** `motion.createTimeline()`: clips added in the order they play, played by the same runner. */
+    function createTimeline(): TimelineBuilder {
+        const def: RunnerDef = { tracks: [] };
+        const runner = createTimelineRunner('', def, timelineContext);
+        built.add(runner);
+        let previousEnd = 0;
+        let count = 0;
+
+        const builder: TimelineBuilder = {
+            add(target: TimelineTarget, animation: string | AnimationInput, opts = {}) {
+                const anim = typeof animation === 'string' ? library.animations[animation] : toAnimationDef(animation);
+                if (!anim) console.warn(`[gameface-motion] Animation "${animation}" is not in the library.`);
+                const at = opts.at ?? '+=0';
+                let start = typeof at === 'number' ? at : previousEnd + (at.charAt(0) === '-' ? -1 : 1) * Number(at.slice(2));
+                start = Math.max(0, start);
+                const clip: RunnerClip = { id: `c${++count}`, animation, start };
+                if (opts.duration !== undefined) clip.duration = opts.duration;
+                if (opts.trim !== undefined) clip.trim = opts.trim;
+                if (opts.ease !== undefined) clip.ease = opts.ease;
+                if (opts.hold !== undefined) clip.hold = opts.hold;
+                if (opts.blend !== undefined) clip.blend = opts.blend;
+                if (opts.stagger !== undefined) clip.stagger = typeof opts.stagger === 'number' ? { each: opts.stagger, from: 'first' } : opts.stagger;
+
+                // One track per element.
+                let track = def.tracks.find((t) => t.target === target);
+                if (!track) def.tracks.push((track = { target, clips: [] }));
+                track.clips.push(clip);
+
+                const range = anim ? trimRange(anim, clip) : { from: 0, to: 0 };
+                previousEnd = start + range.to - range.from;
+                return builder;
+            },
+            toJSON(): TimelineDef {
+                return {
+                    tracks: def.tracks.map((track) => ({
+                        target: idOf(track.target),
+                        clips: track.clips.map((clip) => {
+                            if (typeof clip.animation !== 'string') {
+                                throw new Error(`[gameface-motion] Clip ${clip.id} plays an inline animation; a motion file needs a library name.`);
+                            }
+                            return { ...clip, animation: clip.animation };
+                        }),
+                    })),
+                };
+            },
+            play: () => runner.play(),
+            pause: () => runner.pause(),
+            reverse: () => runner.reverse(),
+            stop: () => runner.stop(),
+            seek: (t) => runner.seek(t),
+            finish: () => runner.finish(),
+            get speed() {
+                return runner.speed;
+            },
+            set speed(value: number) {
+                runner.speed = value;
+            },
+            get duration() {
+                return runner.duration;
+            },
+        };
+        return builder;
+    }
+
+    /** A code timeline's target as a motion file names it. */
+    function idOf(target: TimelineTarget): string {
+        if (typeof target === 'string') return target;
+        const el = typeof target === 'function' ? target() : target;
+        const id = el && (el.getAttribute('data-gf-id') ?? el.getAttribute('data-gf-iid'));
+        if (!id) throw new Error('[gameface-motion] A timeline target has no data-gf-id; a motion file needs one.');
+        return id;
+    }
+
+    /** `motion.animate`: a one-off animation, through the same channels and write layer. */
+    function animateEls(targets: AnimateTargets, a: Record<PropName, TrackInput> | AnimateDef, b?: AnimateOptions): AnimateHandle {
+        const opts: AnimateDef = 'tracks' in a && typeof a.tracks === 'object' && !Array.isArray(a.tracks)
+            ? (a as AnimateDef)
+            : { ...(b ?? {}), tracks: a as Record<PropName, TrackInput> };
+        const def = toAnimationDef({
+            duration: opts.duration ?? 300, ease: opts.ease ?? 'outQuad',
+            repeat: opts.repeat, alternate: opts.alternate, tracks: opts.tracks,
+        });
+        const all = isElement(targets) ? [targets] : Array.from(targets);
+        const els = all.filter((el) => !isLocked(el));
+
+        const each = typeof opts.stagger === 'number' ? opts.stagger : opts.stagger?.each;
+        const order = typeof opts.stagger === 'object' ? opts.stagger.from ?? 'first' : 'first';
+        const offset = each ? animeStagger(each, { from: order }) : null;
+        // Staggered or `from: "current"`: each element starts differently, so one channel each.
+        const groups = offset || (els.length > 1 && readsCurrent(def)) ? els.map((el) => [el]) : els.length ? [els] : [];
+        const autoplay = opts.autoplay ?? true;
+
+        const playbacks = groups.map((group, i) => {
+            const channel = createChannel(opts.blend === 'add' ? 'add' : 'replace');
+            const writer = writerFor(group[0]);
+            const delay = (opts.delay ?? 0) + (offset ? Number(offset(group[0], i, els)) : 0);
+            const params = buildAnimation(def, { animation: '', delay }, channel, (p, abs) => writer.current(p, abs)).params;
+            return start(group, '', 'animate', channel, params, { autoplay, def });
+        });
+        const done = Promise.all(playbacks.map((pb) => pb.done)).then((results) => results.every(Boolean));
+
+        return {
+            then: (onDone, onError) => done.then(onDone, onError),
+            play: () => playbacks.forEach((pb) => pb.anim.play()),
+            pause: () => playbacks.forEach((pb) => pb.anim.pause()),
+            reverse: () => playbacks.forEach((pb) => pb.anim.reverse()),
+            seek(t) {
+                playbacks.forEach((pb) => {
+                    pb.anim.seek(t);
+                    channelChanged(pb.channel);
+                });
+                flush();
+            },
+            stop() {
+                // Letting go of the channels cancels the tweens, ends them as interrupted and clears the values.
+                playbacks.forEach((pb) => Array.from(pb.channel.writers).forEach((w) => w.remove(pb.channel)));
+                flush();
+            },
+        };
+    }
+
     function clearMotion(): void {
         timelines.forEach((timeline) => timeline.stop());
+        built.forEach((timeline) => timeline.stop());
+        slotTimelines.clear();
         Array.from(active).forEach((pb) => {
             pb.anim.cancel();
             end(pb, false);
@@ -321,6 +529,8 @@ export function createMotion(options: MotionOptions): Motion {
         play(el, anim) {
             return playOn(Array.isArray(el) ? el : [el], anim, 'play');
         },
+        animate: animateEls as Motion['animate'],
+        createTimeline,
         stop(el) {
             stopEl(el);
         },
@@ -404,6 +614,8 @@ export function createMotion(options: MotionOptions): Motion {
         },
         release(el) {
             timelines.forEach((timeline) => timeline.release(el));
+            built.forEach((timeline) => timeline.release(el));
+            slotTimelines.delete(el);
             // Its playbacks lose the element; one left with no elements ends, as interrupted,
             // when the writer lets go of its channel.
             for (const pb of playbacksOf(el)) pb.els = pb.els.filter((e) => e !== el);
@@ -415,7 +627,21 @@ export function createMotion(options: MotionOptions): Motion {
         destroy() {
             clearMotion();
             timelines.clear();
+            built.clear();
             endListeners.clear();
         },
     };
+}
+
+let shared: Motion | null = null;
+
+/**
+ * A one-off animation without a motion instance: `animate(panel, { y: ['20px', 0], opacity: [0, 1] },
+ * { duration: 300 })`. Plays through the same write layer as everything else.
+ */
+export function animate(targets: AnimateTargets, tracks: Record<PropName, TrackInput>, options?: AnimateOptions): AnimateHandle;
+export function animate(targets: AnimateTargets, def: AnimateDef): AnimateHandle;
+export function animate(targets: AnimateTargets, a: Record<PropName, TrackInput> | AnimateDef, b?: AnimateOptions): AnimateHandle {
+    shared ??= createMotion({ root: () => document.body, library: { schemaVersion: 1, animations: {} } });
+    return (shared.animate as (t: AnimateTargets, a: unknown, b?: AnimateOptions) => AnimateHandle)(targets, a, b);
 }

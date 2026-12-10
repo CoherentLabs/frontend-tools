@@ -1,0 +1,36 @@
+---
+title: 'animate()'
+sidebar:
+    order: 1
+---
+
+```ts
+import { animate } from 'gameface-motion';
+
+animate(targets, tracks, options?): AnimateHandle
+animate(targets, { ...options, tracks }): AnimateHandle
+```
+
+Plays a one-off animation without creating a motion instance first. It takes the same arguments
+and returns the same handle as [motion.animate()](/gameface-motion/api/motion/animate/); see that
+page for the options and the handle's methods.
+
+## Example
+
+```ts
+import { animate } from 'gameface-motion';
+
+const coin = document.querySelector<HTMLElement>('.coin')!;
+await animate(coin, { y: ['0px', '-20px', '0px'] }, { duration: 400 });
+```
+
+## When to use it
+
+It is handy for small effects outside any screen, or for trying the library out. Inside a screen,
+prefer `motion.animate()`: no motion instance owns what `animate()` plays, so `clearMotion` and
+`destroy` don't stop it. If the elements can go away while it plays, keep the handle and call
+`handle.stop()` yourself.
+
+## See also
+
+- [Quick effects with animate()](/gameface-motion/concepts/playing-from-code/#quick-effects-with-animate)

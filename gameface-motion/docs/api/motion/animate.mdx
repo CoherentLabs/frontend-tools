@@ -1,0 +1,80 @@
+---
+title: 'motion.animate()'
+sidebar:
+    label: 'animate()'
+    order: 2
+---
+
+```ts
+motion.animate(targets, tracks, options?): AnimateHandle
+motion.animate(targets, { ...options, tracks }): AnimateHandle
+```
+
+Plays an animation written in code and returns a handle you can use to pause, seek or stop it.
+Unlike [play](/gameface-motion/api/motion/play/), it is meant for one-off effects that don't need a
+library name, and it gives you more control while it runs.
+
+There is also a standalone [animate()](/gameface-motion/api/functions/animate/) function that
+works without a motion instance. The difference is cleanup: what `motion.animate` plays is stopped
+by the instance's [clearMotion](/gameface-motion/api/motion/clear-motion/) and
+[destroy](/gameface-motion/api/motion/destroy/), so prefer it inside a screen.
+
+## Parameters
+
+| Parameter | Type | Description |
+|---|---|---|
+| `targets` | `HTMLElement \| ArrayLike<HTMLElement>` | One element, or a list such as the result of `querySelectorAll`. |
+| `tracks` | `Record<string, TrackInput>` | The properties to animate and their values, as in a [library animation](/gameface-motion/concepts/animations/). The shorthand works. |
+| `options` | `AnimateOptions` | Optional settings, see below. You can also pass the tracks and the options in one object. |
+
+### Options
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `duration` | `number` | `300` | Length in milliseconds. |
+| `ease` | `string` | `'outQuad'` | The [easing](/gameface-motion/concepts/animations/). |
+| `delay` | `number` | `0` | Milliseconds to wait before starting. |
+| `repeat` | `number \| 'infinite'` | `0` | How many more times to play after the first time. |
+| `alternate` | `boolean` | `false` | Plays every second repeat backwards. |
+| `stagger` | `number \| { each, from? }` | none | Starts the targets one after another, `each` milliseconds apart. `from` is `'first'` (default), `'last'`, `'center'` or `'random'`. |
+| `blend` | `'replace' \| 'add'` | `'replace'` | With `'replace'`, the newest animation of a property wins. With `'add'`, the values are added to what already plays, for example a shake on top of a move. |
+| `autoplay` | `boolean` | `true` | Set it to `false` to create the animation paused, and start it later with `handle.play()`. |
+
+## Returns
+
+An `AnimateHandle`. You can `await` it like a promise: it resolves to `true` when the animation ran
+to its end and to `false` when it was stopped or interrupted. It also has these methods:
+
+| Method | Description |
+|---|---|
+| `play()` | Starts or resumes the animation. |
+| `pause()` | Pauses it where it is. |
+| `reverse()` | Plays it backwards from where it is now. |
+| `seek(ms)` | Shows the animation at the given time. |
+| `stop()` | Stops it and **removes** the values it wrote, so the elements look as before. |
+
+`handle.stop()` removes the values, while [motion.stop(el)](/gameface-motion/api/motion/stop/)
+leaves the element where it is. Pick the one that fits.
+
+## Example
+
+```ts
+const cards = document.querySelectorAll<HTMLElement>('.card');
+
+// Cards fall in one after another, 60 ms apart.
+await motion.animate(cards, { y: ['-40px', '0px'], opacity: [0, 1] }, { duration: 400, stagger: 60 });
+
+// A glow that pulses until the player picks a card.
+const glow = motion.animate(cards, { opacity: [1, 0.6, 1] }, { duration: 800, repeat: 'infinite' });
+await waitForPick();
+glow.stop();
+```
+
+## Good to know
+
+- Elements that are part of a playing [timeline](/gameface-motion/api/timeline/) are skipped.
+- `onEnd` is not called for `animate()`, because the animation has no name.
+
+## See also
+
+- [Quick effects with animate()](/gameface-motion/concepts/playing-from-code/#quick-effects-with-animate)

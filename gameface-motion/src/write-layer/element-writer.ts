@@ -43,11 +43,14 @@ export class ElementWriter {
     /** undefined: not built yet; null: string path. */
     private transform: TypedTransform | null | undefined;
     private transformSetOnce = false;
+    /** The base's rotate and scale, for absolute tracks. */
+    private readonly baseAbs: BaseAbs;
 
     constructor(el: HTMLElement, base?: BaseValues) {
         this.el = el;
         this.base = parseBase(base);
         this.map = 'attributeStyleMap' in el ? el.attributeStyleMap : null;
+        this.baseAbs = baseAbsOf(this.base);
     }
 
     /** Feeds a channel into this element. A newer `replace` channel drops older ones it fully covers. */
@@ -90,13 +93,57 @@ export class ElementWriter {
         return this.channels.length === 1 && this.channels[0] === channel;
     }
 
-    /** The value the element shows now for a property: composed channels, else base, else neutral. Used for `from: "current"`. */
-    current(prop: PropName): Composed {
+    /**
+     * The value the element shows now for a property, as an offset on the base: composed
+     * channels, else base opacity, else neutral. Used for `from: "current"` and to freeze in place.
+     * With `absolute`, rotate and scale are final values instead (base included), for an
+     * absolute track that starts from the current value.
+     */
+    current(prop: PropName, absolute = false): Composed {
         this.sort();
-        const v = this.compose(prop);
-        if (v !== undefined) return v;
-        if (prop === 'opacity' && this.base.opacity !== undefined) return { num: this.base.opacity, unit: '' };
-        return { num: neutralValue(prop), unit: defaultUnit(prop) };
+        const kind = this.composeInto(prop);
+        if (kind === STRING) return this.cStr;
+        let num: number;
+        let unit: string;
+        if (kind === NUMBER) {
+            num = this.cAbs ? this.toOffset(prop, this.cNum) : this.cNum;
+            unit = this.cUnit;
+        } else if (prop === 'opacity' && this.base.opacity !== undefined) {
+            return { num: this.base.opacity, unit: '' };
+        } else {
+            num = neutralValue(prop);
+            unit = defaultUnit(prop);
+        }
+        return { num: absolute ? this.toFinal(prop, num) : num, unit };
+    }
+
+    /** Absolute rotate needs a base of z rotations and uniform scales; absolute scale, no skew, 3D or matrix. */
+    private absoluteWorks(prop: PropName): boolean {
+        const b = this.baseAbs;
+        const ok = prop === 'rotate' ? !b.odd && b.sx === b.sy : !b.odd;
+        if (!ok) {
+            warnOnce(`Absolute ${prop} can't be used on an element whose base is ${b.odd ? 'skewed, 3D-rotated or a matrix' : 'scaled differently on x and y'}; played as relative.`);
+        }
+        return ok;
+    }
+
+    /** A final (absolute) value as an offset on the base: rotate minus the base's, scale divided by it. */
+    private toOffset(prop: PropName, v: number): number {
+        if (prop !== 'rotate' && !isScaleProp(prop)) return v;
+        if (!this.absoluteWorks(prop)) return v;
+        const b = this.baseAbs;
+        if (prop === 'rotate') return v - b.rotate;
+        const by = prop === 'scaleY' ? b.sy : b.sx;
+        return by ? v / by : v;
+    }
+
+    /** The opposite of `toOffset`. */
+    private toFinal(prop: PropName, v: number): number {
+        if (prop !== 'rotate' && !isScaleProp(prop)) return v;
+        if (!this.absoluteWorks(prop)) return v;
+        const b = this.baseAbs;
+        if (prop === 'rotate') return v + b.rotate;
+        return v * (prop === 'scaleY' ? b.sy : b.sx);
     }
 
     /** A still channel holding what the element shows now for `props` (used by stop to freeze in place). */
@@ -148,6 +195,8 @@ export class ElementWriter {
     private cNum = 0;
     private cUnit = '';
     private cStr = '';
+    /** The last composeInto number is a final value (it comes from an absolute track). */
+    private cAbs = false;
 
     write(): void {
         this.sort();
@@ -157,14 +206,21 @@ export class ElementWriter {
         // Transform parts, composed without allocating.
         let animated = false;
         let x = 0, xUnit = 'px', y = 0, yUnit = 'px', rotate = 0, scale = 1, scaleX = 1, scaleY = 1;
+        let absX = false, absY = false;
         if (this.composeInto('x') === NUMBER) { x = this.cNum; xUnit = this.cUnit; animated = true; }
         if (this.composeInto('y') === NUMBER) { y = this.cNum; yUnit = this.cUnit; animated = true; }
-        if (this.composeInto('rotate') === NUMBER) { rotate = this.cNum; animated = true; }
-        if (this.composeInto('scale') === NUMBER) { scale = this.cNum; animated = true; }
-        if (this.composeInto('scaleX') === NUMBER) { scaleX = this.cNum; animated = true; }
-        if (this.composeInto('scaleY') === NUMBER) { scaleY = this.cNum; animated = true; }
+        if (this.composeInto('rotate') === NUMBER) { rotate = this.cAbs ? this.toOffset('rotate', this.cNum) : this.cNum; animated = true; }
+        if (this.composeInto('scale') === NUMBER) { scale = this.cNum; absX = absY = this.cAbs; animated = true; }
+        if (this.composeInto('scaleX') === NUMBER) { scaleX = this.cNum; absX = absX || this.cAbs; animated = true; }
+        if (this.composeInto('scaleY') === NUMBER) { scaleY = this.cNum; absY = absY || this.cAbs; animated = true; }
         if (animated) {
-            this.writeTransform(x, xUnit, y, yUnit, rotate, scale * scaleX, scale * scaleY);
+            let sx = scale * scaleX, sy = scale * scaleY;
+            // Absolute scale: divided by the base per axis, so the element ends at the value given.
+            if ((absX || absY) && this.absoluteWorks('scale')) {
+                if (absX && this.baseAbs.sx) sx /= this.baseAbs.sx;
+                if (absY && this.baseAbs.sy) sy /= this.baseAbs.sy;
+            }
+            this.writeTransform(x, xUnit, y, yUnit, rotate, sx, sy);
             seen.add('transform');
         }
 
@@ -219,6 +275,7 @@ export class ElementWriter {
         let num = 0;
         let unit = '';
         let str = '';
+        let abs = false;
         for (const channel of this.channels) {
             if (!channel.active || !(prop in channel.values)) continue;
             const v = channel.values[prop];
@@ -234,6 +291,8 @@ export class ElementWriter {
                 num = isScaleProp(prop) ? under * v : under + v;
             } else {
                 num = v;
+                // A Replace channel sets the value; Add channels on top keep its kind.
+                abs = !!channel.absolute?.[prop];
             }
             kind = NUMBER;
         }
@@ -241,15 +300,9 @@ export class ElementWriter {
         else if (kind === NUMBER) {
             this.cNum = num;
             this.cUnit = unit || defaultUnit(prop);
+            this.cAbs = abs;
         }
         return kind;
-    }
-
-    /** Composed value as an object, for `current` (not used per frame). */
-    private compose(prop: string): Composed | undefined {
-        const kind = this.composeInto(prop);
-        if (kind === STRING) return this.cStr;
-        return kind === NUMBER ? { num: this.cNum, unit: this.cUnit } : undefined;
     }
 
     private writeTransform(x: number, xUnit: string, y: number, yUnit: string, rotate: number, sx: number, sy: number): void {
@@ -321,6 +374,38 @@ function buildTransform(parts: BaseTransform['parts']): TypedTransform | null {
     } catch {
         return null;
     }
+}
+
+/** The base's z rotation and scale per axis, and whether it has parts absolute values can't undo. */
+interface BaseAbs {
+    rotate: number;
+    sx: number;
+    sy: number;
+    /** A skew, 3D rotation or matrix: absolute rotate and scale fall back to relative. */
+    odd: boolean;
+}
+
+function baseAbsOf(base: BaseTransform): BaseAbs {
+    const out: BaseAbs = { rotate: 0, sx: 1, sy: 1, odd: false };
+    for (const part of base.parts) {
+        if (part.kind === 'rotate') {
+            if (part.axis[2] === 1) out.rotate += part.deg;
+            else out.odd = true;
+        } else if (part.kind === 'scale') {
+            out.sx *= part.x;
+            out.sy *= part.y;
+        } else {
+            out.odd = true;
+        }
+    }
+    return out;
+}
+
+const warned = new Set<string>();
+function warnOnce(message: string): void {
+    if (warned.has(message)) return;
+    warned.add(message);
+    console.warn(`[gameface-motion] ${message}`);
 }
 
 /** True when `newer` has every property of `older`. */

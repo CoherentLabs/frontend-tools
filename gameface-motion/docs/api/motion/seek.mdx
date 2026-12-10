@@ -1,0 +1,39 @@
+---
+title: 'motion.seek()'
+sidebar:
+    label: 'seek()'
+    order: 31
+---
+
+```ts
+motion.seek({ animation: string, el: HTMLElement }, ms: number): void
+motion.seek({ timeline: string }, ms: number): void
+```
+
+Shows how an animation or a timeline looks at a given time, without playing it. Use it for
+previews, for example a slider that scrubs through an animation.
+
+## Parameters
+
+| Parameter | Type | Description |
+|---|---|---|
+| `target` | `{ animation, el }` or `{ timeline }` | A library animation and the element to show it on, or a timeline from the motion data. |
+| `ms` | `number` | The time to show, in milliseconds. |
+
+## Example
+
+```ts
+const card = document.querySelector<HTMLElement>('.card')!;
+const slider = document.querySelector<HTMLInputElement>('.preview-slider')!;
+
+slider.addEventListener('input', () => {
+    motion.seek({ animation: 'pop', el: card }, Number(slider.value));
+});
+```
+
+## Good to know
+
+- The values stay on the element after seeking. Call
+  [clearMotion](/gameface-motion/api/motion/clear-motion/) to remove them.
+- Seeking another animation on the same element replaces the previous preview.
+- For a timeline you already hold, `timeline.seek(ms)` does the same.

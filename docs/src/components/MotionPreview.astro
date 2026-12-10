@@ -1,0 +1,488 @@
+---
+// Live previews for the gameface-motion docs. Each one runs the real library (imported from
+// ../gameface-motion/src through the @gameface-motion alias) with the same code as the snippet above it.
+interface Props {
+    demo: 'coins' | 'library' | 'slots' | 'timeline' | 'base' | 'absolute' | 'coin' | 'menu-play' | 'menu-file' | 'states';
+}
+const { demo } = Astro.props;
+// The tilts of the cards in the 'absolute' demo: the same values are in their CSS and in the base.
+const tilts = [['card-a', -12], ['card-b', 5], ['card-c', 20]] as const;
+// The tabs of the 'states' demo, with the lines shown in each panel.
+const tabs = [
+    ['Audio', 'audio-panel', ['Master volume', 'Music', 'Effects']],
+    ['Video', 'video-panel', ['Resolution', 'Brightness', 'V-Sync']],
+    ['Controls', 'controls-panel', ['Sensitivity', 'Invert Y', 'Vibration']],
+] as const;
+---
+
+<div class="mp not-content" data-mp-demo={demo}>
+    <div class="mp-stage">
+        {demo === 'coins' && (
+            <div class="mp-row">
+                {[1, 2, 3, 4, 5, 6].map(() => <div class="mp-coin" />)}
+            </div>
+        )}
+        {demo === 'library' && <div class="mp-button" data-mp="target">Resume</div>}
+        {demo === 'slots' && (
+            <div
+                class="mp-menu"
+                data-mp="target"
+                data-motion-show="slide-up"
+                data-motion-hide="fade-out"
+                data-motion-loop="pulse"
+                style="display: none"
+            >
+                <div class="mp-menu-title">Paused</div>
+                <div class="mp-button">Resume</div>
+                <div class="mp-button">Quit</div>
+            </div>
+        )}
+        {demo === 'timeline' && (
+            <div class="mp-menu">
+                <div class="mp-menu-title mp-hidden" data-mp="title">Paused</div>
+                <div data-mp="list">
+                    <div class="mp-button mp-hidden">Resume</div>
+                    <div class="mp-button mp-hidden">Settings</div>
+                    <div class="mp-button mp-hidden">Quit</div>
+                </div>
+                <div class="mp-footer mp-hidden" data-mp="footer">v1.0.0</div>
+            </div>
+        )}
+        {demo === 'coin' && (
+            <div class="mp-reward">
+                <div class="mp-coin mp-coin-big" data-mp="coin" />
+                <div class="mp-reward-text">+50</div>
+            </div>
+        )}
+        {demo === 'menu-play' && (
+            <div class="mp-menu" data-mp="menu" style="display: none">
+                <div class="mp-menu-title">Paused</div>
+                <div class="mp-button">Resume</div>
+                <div class="mp-button" data-mp="quit">Quit</div>
+            </div>
+        )}
+        {demo === 'menu-file' && (
+            <div class="mp-hud" data-mp="hud">
+                <div class="mp-health" data-gf-id="health-bar"><div class="mp-health-fill" /></div>
+                <div class="mp-menu" data-gf-id="pause-menu" data-mp="menu" style="display: none">
+                    <div class="mp-menu-title">Paused</div>
+                    <div class="mp-button">Resume</div>
+                    <div class="mp-button">Quit</div>
+                </div>
+            </div>
+        )}
+        {demo === 'states' && (
+            <div class="mp-tabs" data-mp="tabs" data-active="Audio">
+                <div class="mp-tab-row">
+                    {tabs.map(([name], i) => <div class:list={['mp-tab', i === 0 && 'mp-tab-active']} data-mp-action="tab" data-mp-name={name}>{name}</div>)}
+                </div>
+                <div class="mp-indicator" data-gf-id="tab-indicator" />
+                <div class="mp-panels">
+                    {tabs.map(([name, id, lines], i) => (
+                        <div class:list={['mp-panel', i === 0 && 'mp-panel-active']} data-gf-id={id} data-panel={name}>
+                            {lines.map((line, i) => (
+                                <div class="mp-setting"><span>{line}</span><span class="mp-slider" style={`--v: ${40 + i * 20}%`} /></div>
+                            ))}
+                        </div>
+                    ))}
+                </div>
+            </div>
+        )}
+        {demo === 'base' && (
+            <div class="mp-cards">
+                <div class="mp-card-slot">
+                    <div class="mp-card" data-gf-id="card-plain" style="--tilt: -12deg">★</div>
+                    <div class="mp-caption">CSS rotate(-12deg)<br />no base</div>
+                </div>
+                <div class="mp-card-slot">
+                    <div class="mp-card" data-gf-id="card-based" style="--tilt: -12deg">★</div>
+                    <div class="mp-caption">CSS rotate(-12deg)<br />base rotate: '-12deg'</div>
+                </div>
+            </div>
+        )}
+        {demo === 'absolute' && (
+            <div class="mp-cards">
+                {tilts.map(([id, angle]) => (
+                    <div class="mp-card-slot">
+                        <div class="mp-card" data-gf-id={id} style={`--tilt: ${angle}deg`}>★</div>
+                        <div class="mp-caption">base {angle}°</div>
+                    </div>
+                ))}
+            </div>
+        )}
+    </div>
+    <div class="mp-controls">
+        {demo === 'coins' && <button data-mp-action="hop">Play</button>}
+        {demo === 'library' && ['slide-up', 'fade-in', 'fade-out', 'pulse'].map((name) => (
+            <button data-mp-action="play" data-mp-name={name}>{name}</button>
+        ))}
+        {demo === 'library' && <button data-mp-action="stop">Stop</button>}
+        {demo === 'slots' && <button data-mp-action="show">Show</button>}
+        {demo === 'slots' && <button data-mp-action="hide">Hide</button>}
+        {demo === 'timeline' && <button data-mp-action="intro">Play intro</button>}
+        {demo === 'coin' && <button data-mp-action="reward">Collect reward</button>}
+        {demo === 'menu-play' && <button data-mp-action="open">Open menu</button>}
+        {demo === 'menu-play' && <button data-mp-action="close">Close menu</button>}
+        {demo === 'menu-play' && <button data-mp-action="quit">Press Quit</button>}
+        {demo === 'menu-file' && <button data-mp-action="fileOpen">Open menu</button>}
+        {demo === 'menu-file' && <button data-mp-action="fileClose">Close menu</button>}
+        {demo === 'menu-file' && <button data-mp-action="damage">Take damage</button>}
+        {demo === 'base' && <button data-mp-action="cards" data-mp-name="pop">Play pop</button>}
+        {demo === 'base' && <button data-mp-action="cards" data-mp-name="hop">Play hop</button>}
+        {demo === 'absolute' && <button data-mp-action="cards" data-mp-name="tilt">Tilt +10° (relative)</button>}
+        {demo === 'absolute' && <button data-mp-action="cards" data-mp-name="straighten">Straighten (absolute)</button>}
+        {(demo === 'base' || demo === 'absolute') && <button data-mp-action="reset">Reset</button>}
+        {demo === 'states' && <span class="mp-hint">Click the tabs</span>}
+        <span class="mp-status" data-mp="status" />
+    </div>
+</div>
+
+<style>
+    .mp {
+        margin-block: 1rem 1.5rem;
+        border: 1px solid var(--sl-color-gray-5);
+        border-radius: 0.5rem;
+        overflow: hidden;
+    }
+    .mp-stage {
+        height: 280px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(circle at 50% 30%, #1d2233, #0f121b);
+    }
+    .mp-row {
+        display: flex;
+        gap: 1rem;
+    }
+    .mp-coin {
+        width: 28px;
+        height: 28px;
+        /* The docs theme squares every corner (a layered !important), so the coin is clipped round. */
+        clip-path: circle(50%);
+        background: radial-gradient(circle at 35% 35%, #ffe58a, #e0a21b);
+        box-shadow: 0 0 0 2px #b97f0c inset;
+    }
+    .mp-menu {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.4rem;
+        padding: 0.9rem 1.4rem;
+        border-radius: 0.5rem;
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .mp-menu [data-mp='list'] {
+        display: flex;
+        flex-direction: column;
+        gap: 0.4rem;
+    }
+    .mp-menu-title {
+        color: #fff;
+        font-weight: 700;
+        letter-spacing: 0.15em;
+        text-transform: uppercase;
+    }
+    .mp-button {
+        min-width: 8rem;
+        padding: 0.3rem 1rem;
+        border-radius: 0.3rem;
+        text-align: center;
+        color: #fff;
+        background: linear-gradient(#3b6cf0, #2a50c0);
+    }
+    .mp-footer {
+        color: #8a90a6;
+        font-size: 0.75rem;
+    }
+    .mp-cards {
+        display: flex;
+        gap: 3rem;
+    }
+    .mp-card-slot {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 1.6rem;
+    }
+    .mp-card {
+        width: 64px;
+        height: 90px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.6rem;
+        color: #ffe58a;
+        background: linear-gradient(160deg, #3b6cf0, #24388a);
+        border: 2px solid #8fb0ff;
+        /* The tilt is in the stylesheet, as in a real UI; the inline style is where the library writes. */
+        transform: rotate(var(--tilt));
+    }
+    .mp-caption {
+        font-family: var(--sl-font-mono);
+        font-size: 0.7rem;
+        line-height: 1.4;
+        text-align: center;
+        color: #b9bfd3;
+    }
+    .mp-reward {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.6rem;
+    }
+    .mp-coin-big {
+        width: 48px;
+        height: 48px;
+    }
+    .mp-reward-text {
+        color: #ffe58a;
+        font-weight: 700;
+    }
+    .mp-hud {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 1rem;
+    }
+    .mp-health {
+        width: 180px;
+        height: 14px;
+        background: #3a1a1f;
+        border: 1px solid #a3434f;
+    }
+    .mp-health-fill {
+        width: 65%;
+        height: 100%;
+        background: linear-gradient(#ff6b6b, #c0392b);
+    }
+    .mp-tabs {
+        position: relative;
+        width: 360px;
+    }
+    .mp-tab-row {
+        display: flex;
+    }
+    .mp-tab {
+        width: 120px;
+        padding: 0.4rem 0;
+        text-align: center;
+        color: #8a90a6;
+        cursor: pointer;
+    }
+    .mp-tab-active {
+        color: #fff;
+    }
+    .mp-indicator {
+        width: 120px;
+        height: 3px;
+        background: #3b6cf0;
+    }
+    /* Each state's look is in the CSS, one class per element, as in the example on the page:
+       the library animates between the states, then hands back to these classes. */
+    .mp-indicator-Video {
+        transform: translateX(120px);
+    }
+    .mp-indicator-Controls {
+        transform: translateX(240px);
+    }
+    .mp-panels {
+        position: relative;
+        height: 110px;
+        margin-top: 0.8rem;
+    }
+    .mp-panel {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        opacity: 0;
+    }
+    .mp-panel-active {
+        opacity: 1;
+    }
+    .mp-setting {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 0.3rem 0.6rem;
+        color: #d6d9e4;
+        font-size: 0.85rem;
+        background: rgba(255, 255, 255, 0.05);
+    }
+    .mp-slider {
+        width: 110px;
+        height: 4px;
+        background: linear-gradient(90deg, #7aa2ff var(--v), #2b3350 var(--v));
+    }
+    .mp-hidden {
+        opacity: 0;
+    }
+    .mp-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.6rem 0.8rem;
+        background: var(--sl-color-gray-6);
+        border-top: 1px solid var(--sl-color-gray-5);
+    }
+    .mp-controls button {
+        padding: 0.2rem 0.7rem;
+        border-radius: 0.3rem;
+        border: 1px solid var(--sl-color-gray-4);
+        background: var(--sl-color-black);
+        color: var(--sl-color-white);
+        font: inherit;
+        font-size: var(--sl-text-sm);
+        cursor: pointer;
+    }
+    .mp-controls button:hover {
+        border-color: var(--sl-color-accent);
+    }
+    .mp-hint {
+        font-size: var(--sl-text-sm);
+        color: var(--sl-color-gray-3);
+    }
+    .mp-status {
+        margin-inline-start: auto;
+        font-family: var(--sl-font-mono);
+        font-size: var(--sl-text-xs);
+        color: var(--sl-color-gray-2);
+    }
+</style>
+
+<script>
+    import { animate, createMotion, defineLibrary, defineMotion } from '@gameface-motion';
+
+    // The library from step 2 of the quick start.
+    const library = defineLibrary({
+        'slide-up': { duration: 300, ease: 'outQuad', tracks: { y: ['20px', '0px'], opacity: [0, 1] } },
+        'fade-in': { duration: 200, tracks: { opacity: [0, 1] } },
+        'fade-out': { duration: 200, tracks: { opacity: ['current', 0] } },
+        pulse: { duration: 800, repeat: 'infinite', alternate: true, tracks: { scale: [1, 1.05] } },
+        // The examples of "Relative and absolute values".
+        pop: { duration: 500, tracks: { scale: [1, 1.2, 1] } },
+        hop: { duration: 500, tracks: { y: ['0px', '-16px', '0px'] } },
+        // The examples of "Getting to know Gameface Motion".
+        shake: { duration: 300, tracks: { x: ['0px', '-6px', '6px', '-3px', '0px'] } },
+        tilt: { duration: 300, tracks: { rotate: ['0deg', '10deg'] } },
+        straighten: { duration: 400, tracks: { rotate: { absolute: true, keyframes: ['current', '0deg'] } } },
+    });
+
+    // Only card-based gets a base in the 'base' demo; card-plain is left out on purpose.
+    const data = defineMotion({
+        base: {
+            'card-based': { rotate: '-12deg' },
+            'card-a': { rotate: '-12deg' },
+            'card-b': { rotate: '5deg' },
+            'card-c': { rotate: '20deg' },
+        },
+    });
+
+    for (const preview of document.querySelectorAll<HTMLElement>('[data-mp-demo]')) {
+        const stage = preview.querySelector<HTMLElement>('.mp-stage')!;
+        const status = preview.querySelector<HTMLElement>('[data-mp="status"]')!;
+        const part = (name: string) => preview.querySelector<HTMLElement>(`[data-mp="${name}"]`)!;
+        const report = (text: string) => (status.textContent = text);
+        const motion = createMotion({ root: stage, library, data });
+        const cards = Array.from(preview.querySelectorAll<HTMLElement>('.mp-card'));
+        // The 'states' demo: the motion data from the State transitions page.
+        const stateMotion = createMotion({
+            root: stage,
+            library,
+            data: defineMotion({
+                states: {
+                    Tabs: {
+                        duration: 250,
+                        ease: 'outQuad',
+                        values: {
+                            'tab-indicator': { x: { Audio: '0px', Video: '120px', Controls: '240px' } },
+                            'audio-panel': { opacity: { Audio: 1, Video: 0, Controls: 0 } },
+                            'video-panel': { opacity: { Audio: 0, Video: 1, Controls: 0 } },
+                            'controls-panel': { opacity: { Audio: 0, Video: 0, Controls: 1 } },
+                        },
+                    },
+                },
+            }),
+        });
+        const fileMotion = createMotion({
+            root: stage,
+            library,
+            data: defineMotion({
+                elements: {
+                    'pause-menu': { show: ['slide-up'], hide: ['fade-out'] },
+                    'health-bar': { custom: { onDamage: ['shake'] } },
+                },
+            }),
+        });
+
+        const actions: Record<string, (button: HTMLElement) => void> = {
+            hop: async () => {
+                const coins = preview.querySelectorAll<HTMLElement>('.mp-coin');
+                await animate(coins, { y: ['0px', '-20px', '0px'] }, { duration: 400, stagger: 50 });
+            },
+            play: async (button) => {
+                const name = button.dataset.mpName!;
+                report(`play('${name}') …`);
+                const done = await motion.play(part('target'), name);
+                report(`play('${name}') → ${done}`);
+            },
+            stop: () => motion.stop(part('target')),
+            show: async () => {
+                report('show() …');
+                report(`show() → ${await motion.show(part('target'))}`);
+            },
+            hide: async () => {
+                report('hide() …');
+                report(`hide() → ${await motion.hide(part('target'))}`);
+            },
+            cards: (button) => motion.play(cards, button.dataset.mpName!),
+            reset: () => motion.clearMotion(),
+            reward: () => animate(part('coin'), { y: ['0px', '-20px', '0px'] }, { duration: 400 }),
+            open: async () => {
+                part('menu').style.display = 'flex';
+                await motion.play(part('menu'), 'slide-up');
+            },
+            close: async () => {
+                if (await motion.play(part('menu'), 'fade-out')) part('menu').style.display = 'none';
+            },
+            quit: () => motion.play(part('quit'), 'shake'),
+            fileOpen: () => fileMotion.show(part('menu')),
+            fileClose: () => fileMotion.hide(part('menu')),
+            damage: () => fileMotion.trigger('onDamage'),
+            tab: async (button) => {
+                const tabsEl = part('tabs');
+                const from = tabsEl.dataset.active!;
+                const to = button.dataset.mpName!;
+                if (from === to) return;
+                tabsEl.dataset.active = to;
+                // Your code changes the state: the classes of the new tab.
+                tabsEl.querySelectorAll<HTMLElement>('.mp-tab').forEach((b) => b.classList.toggle('mp-tab-active', b.dataset.mpName === to));
+                tabsEl.querySelectorAll<HTMLElement>('.mp-panel').forEach((p) => p.classList.toggle('mp-panel-active', p.dataset.panel === to));
+                const indicator = tabsEl.querySelector<HTMLElement>('.mp-indicator')!;
+                indicator.classList.remove(`mp-indicator-${from}`);   // classList keeps Astro's scoping class
+                indicator.classList.add(`mp-indicator-${to}`);
+                report(`transition('Tabs', '${from}', '${to}') …`);
+                const done = await stateMotion.transition('Tabs', from, to);
+                report(`transition('Tabs', '${from}', '${to}') → ${done}`);
+            },
+            intro: async () => {
+                motion.clearMotion();
+                const intro = motion
+                    .createTimeline()
+                    .add(part('title'), 'slide-up')
+                    .add(part('list'), 'slide-up', { at: '-=150', stagger: 40 })
+                    .add(part('footer'), 'fade-in', { at: '+=100' });
+                await intro.play();
+            },
+        };
+
+        preview.addEventListener('click', (event) => {
+            const button = (event.target as HTMLElement).closest<HTMLElement>('[data-mp-action]');
+            if (button) actions[button.dataset.mpAction!](button);
+        });
+    }
+</script>

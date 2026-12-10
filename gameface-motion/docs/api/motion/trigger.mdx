@@ -1,0 +1,48 @@
+---
+title: 'motion.trigger()'
+sidebar:
+    label: 'trigger()'
+    order: 13
+---
+
+```ts
+motion.trigger(name: string, id?: string): Promise<boolean>
+```
+
+Plays a custom trigger: an animation the motion data attaches to a name, such as `'damage'` or
+`'level-up'`. Every element with that trigger plays its own animation, so one call can animate
+several parts of the screen.
+
+Custom triggers live in the motion data (`elements[id].custom`), so this method needs the `data`
+option of [createMotion](/gameface-motion/api/create-motion/).
+
+## Parameters
+
+| Parameter | Type | Description |
+|---|---|---|
+| `name` | `string` | The name of the trigger. |
+| `id` | `string` | Optional. Plays the trigger only on the element with this `data-gf-id`. |
+
+## Returns
+
+A `Promise<boolean>`: `true` when every animation ran to its end, `false` when one was
+interrupted. When no element has the trigger, it resolves to `true`.
+
+## Example
+
+```ts
+const data = defineMotion({
+    elements: {
+        'health-bar': { custom: { damage: ['shake'] } },
+        'portrait':   { custom: { damage: ['flash-red'] } },
+    },
+});
+const motion = createMotion({ root: hud, library, data });
+
+motion.trigger('damage');                 // the health bar shakes and the portrait flashes
+motion.trigger('damage', 'portrait');     // only the portrait
+```
+
+## See also
+
+- [Slots and triggers](/gameface-motion/concepts/slots-and-triggers/#custom-triggers)

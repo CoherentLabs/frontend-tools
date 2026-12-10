@@ -1,0 +1,174 @@
+---
+title: Slots and triggers
+sidebar:
+    order: 3
+---
+
+:::note[What you need]
+A motion instance. The `show`, `hide`, `loop`, `create` and `destroy` slots can be written as
+attributes in the markup, without any motion data. Custom triggers, settings per slot entry and
+timelines in slots need motion data: the object you pass to `createMotion` as `data`.
+:::
+
+In a game UI, the same animations tend to happen at the same moments: a panel slides in whenever it
+opens, fades out whenever it closes, and a health bar shakes every time the player takes damage. If
+you start these animations by hand, every piece of code that opens the panel has to remember which
+animation to play. **Slots** remove that repetition. You attach animations to a moment in an
+element's life once, and from then on your code only announces the moment ("show the panel"),
+while the library plays whatever animations belong to it.
+
+These are the moments you can attach animations to:
+
+| Slot | How you start it | What happens |
+|---|---|---|
+| `show` | `motion.show(el)` | The element is made visible (its `display: none` is removed), the `show` animations play, and then the `loop` slot starts. |
+| `hide` | `motion.hide(el)` | Any `loop` or `show` animations stop, the `hide` animations play, and then the element gets `display: none`. |
+| `loop` | starts by itself after `show` or `create` | Runs for as long as the element is visible. Give its animation `repeat: 'infinite'` so it keeps going. |
+| `create` | `motion.slot(el, 'create')` | For an element that has just been added to the page. If the element has no `create` animations, its `show` animations play instead. |
+| `destroy` | `motion.slot(el, 'destroy')` | For an element that is about to be removed. If the element has no `destroy` animations, its `hide` animations play instead. |
+| custom | `motion.trigger('onDamage')` | Any name you choose, for your own game events. |
+
+`motion.slot(el, 'show')` and `motion.slot(el, 'hide')` also exist. They play the slot's animations
+but leave the element's `display` alone, which is useful when your own code controls visibility.
+
+## Setting slots in the markup
+
+The quickest way to give an element slots is with attributes in the markup, using the names of
+animations from your library:
+
+```html
+<div class="pause-panel"
+     data-motion-show="slide-up"
+     data-motion-hide="fade-out"
+     data-motion-loop="pulse">
+</div>
+```
+
+The motion instance reads these attributes when it plays a slot, so no motion data is needed:
+
+```ts
+const panel = document.querySelector<HTMLElement>('.pause-panel')!;
+const motion = createMotion({ root: panel, library });
+
+await motion.show(panel);   // plays slide-up, then starts pulse
+await motion.hide(panel);   // plays fade-out, then sets display: none
+```
+
+The available attributes are `data-motion-show`, `data-motion-hide`, `data-motion-loop`,
+`data-motion-create` and `data-motion-destroy`. An attribute can list several animation names,
+separated by spaces or commas, and they all play at the same time. Attributes are perfect for
+simple cases; custom triggers, per-element settings and timelines need motion data, described
+next.
+
+## Setting slots in motion data
+
+**Motion data** gathers everything about the animations of one screen or component in one
+place: the slots of its elements, as well as the base transforms, state transitions and timelines
+described on the other pages. It is the object you pass to `createMotion` as its `data` option.
+You can write it in code with `defineMotion`, or keep it in a JSON file, such as
+`Pause.motion.json`, and import it.
+
+Elements in motion data are referred to by their `data-gf-id` attribute (or `data-gf-iid` for
+instances of a component), and the library looks for them inside the screen's root element:
+
+```ts
+import { createMotion, defineMotion } from 'gameface-motion';
+
+const data = defineMotion({
+    elements: {
+        'pause-panel': {
+            show: ['slide-up'],
+            hide: ['fade-out'],
+            loop: ['pulse'],
+        },
+        'health-bar': {
+            custom: { onDamage: ['shake', { animation: 'flash-red', duration: 150 }] },
+        },
+    },
+});
+
+const motion = createMotion({ root: () => screenRoot, data, library });
+```
+
+`defineMotion` adds the format's version number and gives you type checking, but otherwise returns
+your object unchanged, so `JSON.stringify(data)` gives you the same data as JSON. If an
+element has a slot both in the motion data and as a markup attribute, the attribute is used.
+
+## What a slot can contain
+
+Each slot holds a list of entries, and each entry can be one of the following:
+
+| Entry | Example | What it plays |
+|---|---|---|
+| a name | `'slide-up'` | The animation with that name from the library. |
+| a name with changes | `{ animation: 'slide-up', duration: 500, delay: 100 }` | The same animation, with some settings changed for this use only. You can change `duration`, `delay`, `ease`, `repeat` and `alternate`. |
+| a timeline | `{ timeline: 'badge-in' }` | A timeline from the same motion data. |
+| an animation prop | `{ prop: 'enterAnimation' }` | Whatever animation is currently passed in the component's `enterAnimation` prop. See the `props` option of [createMotion](/gameface-motion/api/create-motion/). |
+
+All entries in a slot start at the same time, and the promise returned by `show`, `hide` or
+`trigger` resolves once the last of them has finished.
+
+## Playing a timeline from a slot
+
+An entrance often involves more than one element: a reward panel comes in, then its icon pops, then
+its text appears. You can put a whole [timeline](/gameface-motion/concepts/timelines/) in a slot
+for this:
+
+```ts
+elements: {
+    'reward-panel': { show: [{ timeline: 'reward-in' }], hide: [{ timeline: 'reward-out' }] },
+}
+```
+
+When the panel is hidden, `motion.hide` waits for the whole `reward-out` timeline to finish before
+it sets `display: none`, so none of its parts disappear early. If the panel is shown or hidden again
+while one of these timelines is still playing, that timeline stops so the new one can take over.
+
+## Custom triggers
+
+Custom triggers connect animations to your own game events. Give an element a `custom` slot with
+any name, then trigger that name from your code when the event happens:
+
+```ts
+await motion.trigger('onDamage');                 // every element that has an onDamage slot
+await motion.trigger('onDamage', 'health-bar');   // only the element with this data-gf-id
+```
+
+Your game code doesn't need to know which elements react or how: the health bar might shake, the
+screen edges might flash red, and adding another reaction later is only a change to the motion
+data. Custom triggers are read from the motion data only; there is no markup attribute for them.
+
+If you don't use motion data, a plain function in your code does the same job:
+
+```ts
+export function onDamage() {
+    motion.play(healthBar, 'shake');
+    motion.play(screenEdges, { animation: 'flash-red', duration: 150 });
+}
+```
+
+## When show and hide interrupt each other
+
+Players open and close menus quickly, so a `show` often arrives while the element is still hiding,
+or the other way round. The library handles both cases smoothly:
+
+- If an element is shown while its hide animation is playing, the hide animation is **reversed**
+  from the point it had reached, so the element comes back without a jump. The promise returned by
+  `hide` resolves to `false`, and the element is not hidden.
+- If an element is hidden while its show animation is playing, the show animation stops and the
+  hide animation starts from where the element is.
+
+This is why `motion.hide` only sets `display: none` when its promise resolves to `true`. Follow the
+same rule in your own code: remove or unmount an element only after `hide` has resolved to `true`,
+otherwise you may remove an element the player has just reopened.
+
+```ts
+if (await motion.hide(dialog)) setDialogOpen(false);
+```
+
+## While a timeline is playing
+
+A timeline takes control of the elements it animates for as long as it plays. When it starts, any
+other animations on those elements stop, and their slots don't play until the timeline ends or is
+stopped; a `show`, `hide` or `trigger` on such an element resolves to `false` straight away. This
+keeps a carefully timed sequence from being disturbed halfway through.

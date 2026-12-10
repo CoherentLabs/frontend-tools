@@ -1,12 +1,22 @@
-import { animate } from 'animejs/animation';
 import { createTimer } from 'animejs/timer';
 import { stagger } from 'animejs/utils';
 import type { JSAnimation, Timer } from 'animejs';
-import { buildAnimation, readsCurrent } from './animation';
-import type { AnimationDef, ElementId, Hold, Library, Timeline, TimelineClip, TimelineDef } from './types';
+import { buildAnimation, createAnimation, readsCurrent } from './animation';
+import { toAnimationDef } from './define';
+import type {
+    AnimationDef, AnimationInput, ElementId, Hold, Library, Timeline, TimelineClip, TimelineDef, TimelineTarget,
+} from './types';
 import { createChannel, channelChanged, type Channel } from './write-layer/channel';
 import type { ElementWriter } from './write-layer/element-writer';
 import { flush } from './write-layer/scheduler';
+
+/** A clip as the runner reads it: from a motion file, or from `createTimeline()` (an inline animation). */
+export type RunnerClip = Omit<TimelineClip, 'animation'> & { animation: string | AnimationInput };
+
+/** A timeline as the runner reads it: a motion file's, or one built in code (element targets allowed). */
+export interface RunnerDef {
+    tracks: { target: TimelineTarget; clips: RunnerClip[] }[];
+}
 
 /** What a timeline needs from its motion instance. */
 export interface TimelineContext {
@@ -31,7 +41,7 @@ interface ClipRun {
     writer: ElementWriter;
     channel: Channel;
     def: AnimationDef;
-    clip: TimelineClip;
+    clip: RunnerClip;
     /** Position in the file, the tie-break when two clips start together. */
     index: number;
     /** Start on the timeline, in ms. */
@@ -61,7 +71,7 @@ function warnOnce(message: string): void {
 }
 
 /** Children taken in stagger order (§16: "the children are taken when the timeline starts"). */
-function staggerTargets(targets: HTMLElement[], clip: TimelineClip): HTMLElement[] {
+function staggerTargets(targets: HTMLElement[], clip: RunnerClip): HTMLElement[] {
     if (!clip.stagger) return targets;
     const children: HTMLElement[] = [];
     for (const target of targets) {
@@ -74,7 +84,7 @@ function staggerTargets(targets: HTMLElement[], clip: TimelineClip): HTMLElement
  * The played range of a clip, in its local time: `trim` is in the animation's own ms, so it is
  * scaled by the clip's stretch. A plain number is the end (the older form).
  */
-function trimRange(def: AnimationDef, clip: TimelineClip): { from: number; to: number; stretch: number; passes: number } {
+export function trimRange(def: AnimationDef, clip: Pick<TimelineClip, 'duration' | 'trim'>): { from: number; to: number; stretch: number; passes: number } {
     const stretch = clip.duration && def.duration ? clip.duration / def.duration : 1;
     const repeat = def.repeat ?? 0;
     if (repeat === 'infinite') warnOnce(`Animation repeats forever; a timeline clip plays it once.`);
@@ -94,25 +104,46 @@ function trimRange(def: AnimationDef, clip: TimelineClip): { from: number; to: n
  * so with hold the element keeps the value at the cut. Clips that start `from: "current"`
  * read the element as it is at the clip's start, not when the timeline starts.
  */
-export function createTimelineRunner(name: string, def: TimelineDef, ctx: TimelineContext): TimelineRunner {
+export function createTimelineRunner(name: string, def: TimelineDef | RunnerDef, ctx: TimelineContext): TimelineRunner {
     let clock: Timer | null = null;
     let runs: ClipRun[] = [];
     let total = 0;
     let locked: HTMLElement[] = [];
     let speed = 1;
     let playing = false;
-    let finish: (() => void) | null = null;
+    let finish: ((completed: boolean) => void) | null = null;
+    let pending: Promise<boolean> | null = null;
+
+    /** A track's elements: by id, or the element / getter a code timeline gave. */
+    function targetsOf(target: TimelineTarget): HTMLElement[] {
+        if (typeof target === 'string') return ctx.resolve(target);
+        const el = typeof target === 'function' ? target() : target;
+        return el ? [el] : [];
+    }
+
+    /** A clip's animation: a library name, or an inline animation (expanded once). */
+    function animationOf(clip: RunnerClip): AnimationDef | undefined {
+        if (typeof clip.animation === 'string') return ctx.library.animations[clip.animation];
+        return toAnimationDef(clip.animation);
+    }
+
+    /** Settles the pending `play()`, if any. */
+    function settle(completed: boolean): void {
+        const done = finish;
+        finish = null;
+        done?.(completed);
+    }
 
     /** Looks the targets up now: an absent element gets no clips, the rest plays in sync (§16). */
     function plan(): ClipRun[] {
         const out: ClipRun[] = [];
         let index = 0;
-        for (const track of def.tracks) {
-            const targets = ctx.resolve(track.target);
+        for (const track of def.tracks as RunnerDef['tracks']) {
+            const targets = targetsOf(track.target);
             if (!targets.length) continue;
 
             for (const clip of track.clips) {
-                const animation = ctx.library.animations[clip.animation];
+                const animation = animationOf(clip);
                 if (!animation) {
                     console.warn(`[gameface-motion] Timeline "${name}": animation "${clip.animation}" is not in the library.`);
                     continue;
@@ -137,9 +168,9 @@ export function createTimelineRunner(name: string, def: TimelineDef, ctx: Timeli
     /** Builds a clip's animation and puts its channel on the element. */
     function attach(c: ClipRun): void {
         c.channel.droppable = false;
-        const built = buildAnimation(c.def, { animation: c.clip.animation, duration: c.clip.duration, ease: c.clip.ease }, c.channel, (p) => c.writer.current(p));
+        const built = buildAnimation(c.def, { animation: '', duration: c.clip.duration, ease: c.clip.ease }, c.channel, (p, abs) => c.writer.current(p, abs));
         const passes = trimRange(c.def, c.clip).passes;
-        c.anim = animate(c.channel.values, { ...built.params, loop: passes - 1, autoplay: false });
+        c.anim = createAnimation(c.channel.values, { ...built.params, loop: passes - 1, autoplay: false });
         c.writer.add(c.channel);
     }
 
@@ -235,10 +266,8 @@ export function createTimelineRunner(name: string, def: TimelineDef, ctx: Timeli
     function complete(): void {
         playing = false;
         release();
-        const done = finish;
-        finish = null;
-        done?.();
-        ctx.emitEnd(name);
+        settle(true);
+        if (name) ctx.emitEnd(name);
     }
 
     function seekTo(t: number): void {
@@ -253,6 +282,8 @@ export function createTimelineRunner(name: string, def: TimelineDef, ctx: Timeli
             // Resume after pause; otherwise look the targets up again and start over (§16).
             const resume = playing && clock !== null && clock.paused && !clock.completed;
             if (!resume) {
+                // Played again before it ended: the earlier play was interrupted.
+                settle(false);
                 const planned = plan();
                 // Lock first, so the slot animations are frozen before the clips read the elements.
                 release();
@@ -261,7 +292,8 @@ export function createTimelineRunner(name: string, def: TimelineDef, ctx: Timeli
                 build(planned);
             }
             playing = true;
-            const done = new Promise<void>((resolve) => (finish = resolve));
+            // A resumed play keeps its promise; a new one gets a new promise.
+            const done = resume && finish ? pending! : (pending = new Promise<boolean>((resolve) => (finish = resolve)));
             clock!.play();
             return done;
         },
@@ -275,9 +307,7 @@ export function createTimelineRunner(name: string, def: TimelineDef, ctx: Timeli
             playing = false;
             release();
             detach();
-            const done = finish;
-            finish = null;
-            done?.();
+            settle(false);
             flush();
         },
         seek(t: number) {

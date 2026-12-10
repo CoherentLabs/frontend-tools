@@ -1,0 +1,71 @@
+---
+title: Cleanup and frameworks
+sidebar:
+    order: 7
+---
+
+While it animates an element, the library keeps a little information about it, such as the values
+it is calculating and the styles it has written to it. Most of the time you don't have to think
+about this, but when elements or whole screens go away, you should tell the library so that their
+animations stop and that information is released. There are four calls for this, each meant for a
+different situation:
+
+| Call | When to use it | What it does |
+|---|---|---|
+| `motion.stop(el)` | One element should stop animating. | Stops the animations playing on that element, leaving it where it is. |
+| `motion.release(el)` | An element is about to be removed from the page while the screen stays open. | Removes the element from any timelines that are playing (the rest of each timeline continues), stops its animations, and forgets everything the library kept about it. |
+| `motion.clearMotion()` | You want to reset the screen without leaving it. | Stops everything this motion instance is playing and removes all the styles it has written, so the elements look as they did before any animation. |
+| `motion.destroy()` | The screen or component is closing. | Does the same as `clearMotion()` and also releases the screen's timelines. |
+
+`release` matters most for elements that come and go while a timeline is playing, such as the items
+of a list that updates during an animated sequence. If such an element is removed without
+`release`, the timeline keeps animating it invisibly and only lets go of it when the timeline ends.
+
+## The root element
+
+Every motion instance has a `root`: the element that contains its screen or component. The library
+looks for elements by `data-gf-id` only inside this root, so two screens can use the same ids
+without getting in each other's way.
+
+You can pass the root element directly, or a function that returns it. A function is called only
+when the root is needed, which helps when the root doesn't exist yet at the moment you create the
+motion instance, as is the case with refs in Solid:
+
+```tsx
+const Pause = () => {
+    let root!: HTMLDivElement;
+    const motion = createMotion({ root: () => root, data, library });
+    onCleanup(() => motion.destroy());
+
+    return <div ref={root}>…</div>;
+};
+```
+
+If some of a screen's elements are rendered outside its root, for example in a popup container
+elsewhere on the page, pass your own `resolve(id, root)` function to [createMotion](/gameface-motion/api/create-motion/)
+to tell the library where to find them.
+
+## Using it with Solid and other frameworks
+
+`gameface-motion` doesn't depend on any framework; it only needs elements to animate. A few habits
+make it work smoothly with a component framework such as Solid:
+
+- Create one motion instance per screen or component, and call `destroy` when the component is
+  cleaned up, as in the example above.
+- Elements that are removed while the screen stays open, for example by `<For>`, `<Show>` or
+  `<Switch>`, should call `motion.release(el)` in their own cleanup, in case a timeline is still
+  playing on them.
+- To play an exit animation before an element is removed, keep the element mounted until `hide`
+  resolves to `true`, and only then remove it:
+
+```tsx
+const [open, setOpen] = createSignal(false);
+let dialog!: HTMLDivElement;
+
+async function close() {
+    if (await motion.hide(dialog)) setOpen(false);
+}
+```
+
+If the player reopens the dialog while it is closing, `hide` resolves to `false` and the dialog
+stays mounted, which is exactly what should happen.

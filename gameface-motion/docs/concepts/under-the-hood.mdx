@@ -1,0 +1,89 @@
+---
+title: Under the hood
+sidebar:
+    order: 8
+---
+
+import MotionDiagram from '@components/MotionDiagram.astro';
+
+You don't need this page to use the library. It is here for when you profile a busy screen and want
+to know where the time goes, or why the library makes the choices it does.
+
+Every frame, an animation passes through the same few steps on its way to the screen:
+
+<MotionDiagram kind="pipeline" />
+
+## anime.js calculates plain numbers
+
+[anime.js](https://animejs.com/) handles the timing: delays, durations, easing and keyframes. It
+never touches the elements, though. Instead, it animates plain JavaScript objects called
+**channels**, one for each animation that is playing. A channel holds numbers such as
+`x: 42` or `opacity: 0.6`.
+
+Keeping this step away from the elements means work can be shared. When several elements play the
+same animation at the same time, such as ten buttons that all fade in together, they share one
+channel, so the values are calculated once for the whole group instead of ten times. Elements in a
+staggered animation each get their own channel, because each of them is at a different point in the
+animation.
+
+## The writer combines the values and updates the element
+
+Each animated element has a writer. After anime.js has updated the channels, the writer of every
+element that changed does three things:
+
+1. It combines all the channels that affect the element. An element can play more than one
+   animation at once, for example a looping pulse and a slide in. With the `replace` blend mode the
+   newest animation wins for the properties it animates; with `add` the values are added together
+   (and scale values are multiplied).
+2. It builds the element's transform: the animated translate first, then the element's base
+   transform from the motion data, then the animated rotate and scale.
+3. It writes the result to the element using the CSS Typed OM: one `CSSTransformValue` for the
+   transform, and one `CSSUnitValue` for opacity and other numeric properties. Values that are not
+   plain numbers, such as colours and filters, are written as strings, and only when they change.
+
+Writes are batched, so every element is written at most once per frame, however many animations
+affect it. When several elements show nothing but the same shared animation, the value is combined
+once and the same result is written to each of them.
+
+## Why the Typed OM
+
+The usual way to change a style from JavaScript is to set a string, such as
+`el.style.transform = 'translateX(42px)'`. Gameface then has to parse that string on every frame.
+With the Typed OM the value is set as an object that already holds the numbers, so the parsing step
+is skipped, which makes a real difference when many elements animate at once. If the Typed OM
+classes are not available, the writer falls back to setting inline style strings, so animations
+still work.
+
+### What is written how
+
+Not every CSS property can be set as a Typed OM object in Gameface, so the writer picks the way
+for each property:
+
+| What you animate | How it is written |
+|---|---|
+| `x`, `y`, `rotate`, `scale`, `scaleX`, `scaleY` | Combined into one `transform`, written as a `CSSTransformValue`. |
+| The numeric properties in the list below | One `CSSUnitValue` each, for example `new CSSUnitValue(0.5, 'number')` for `opacity`. |
+| Everything else: colours, `filter`, custom properties, and numeric properties not in the list | A string, such as `'rgb(255, 200, 0)'`, written only when it changes. |
+
+These are the numeric properties written as `CSSUnitValue`s by default. They are the ones the
+Gameface documentation lists as supported by the Typed OM, except `font-size`: Gameface ignores a
+`font-size` set that way, so the library writes it as a string.
+
+| Group | Properties |
+|---|---|
+| Opacity | `opacity` |
+| Size | `width`, `height`, `min-width`, `min-height`, `max-width`, `max-height` |
+| Position | `top`, `right`, `bottom`, `left` |
+| Margin | `margin-top`, `margin-right`, `margin-bottom`, `margin-left` |
+| Padding | `padding-top`, `padding-right`, `padding-bottom`, `padding-left` |
+| Border width | `border-top-width`, `border-right-width`, `border-bottom-width`, `border-left-width` |
+| Flex | `flex-basis`, `flex-grow`, `flex-shrink` |
+| Text | `letter-spacing`, `line-height`, `text-decoration-thickness`, `text-stroke-width`, `text-underline-offset` |
+| Stacking | `z-index` |
+
+Use the CSS names exactly as written here in your animations. A shorthand such as `margin` or
+`padding` is not in the list, so it is written as a string.
+
+The list follows what Gameface supports. If a Gameface version changes that, the list is updated
+in a library release; you don't set it yourself.
+

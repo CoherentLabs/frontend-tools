@@ -1,0 +1,222 @@
+---
+title: State transitions
+sidebar:
+    order: 5
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import MotionPreview from '@components/MotionPreview.astro';
+
+:::note[What you need]
+A motion instance with motion data: the state groups are described in its `states` section.
+:::
+
+Many components have a handful of states: the tabs of a settings menu, an on/off toggle, the
+selected card in a row. When the state changes, some of their elements should move or change
+smoothly instead of jumping: the indicator under the tabs slides to the newly selected tab, and the
+panel of the old tab fades out while the new one fades in.
+
+Rather than writing a separate animation for every possible change (Audio to Video, Video to
+Controls, Controls to Audio, and so on), you describe the value each element should have in each
+state. When the state changes, `motion.transition` works out what differs between the old state
+and the new one and animates exactly those values.
+
+Here is a complete settings menu with three tabs: the tab buttons, an indicator under them, and
+one panel per tab. Two parts are the same whatever framework you use.
+
+The CSS gives each state its look, with one class per element and no combined selectors, which is
+what Gameface styles fastest:
+
+```css
+.tab-active         { color: #fff; }
+.panel              { opacity: 0; }
+.panel-active       { opacity: 1; }
+.indicator-Video    { transform: translateX(120px); }
+.indicator-Controls { transform: translateX(240px); }
+```
+
+The motion data describes the same values for each state, so the library can animate between
+them:
+
+```ts
+// tabs.motion.ts
+import { defineMotion } from 'gameface-motion';
+
+export const tabsMotion = defineMotion({
+    states: {
+        Tabs: {
+            duration: 250,
+            ease: 'outQuad',
+            values: {
+                'tab-indicator':  { x:       { Audio: '0px', Video: '120px', Controls: '240px' } },
+                'audio-panel':    { opacity: { Audio: 1,     Video: 0,       Controls: 0 } },
+                'video-panel':    { opacity: { Audio: 0,     Video: 1,       Controls: 0 } },
+                'controls-panel': { opacity: { Audio: 0,     Video: 0,       Controls: 1 } },
+            },
+        },
+    },
+});
+```
+
+The component then does two things when a tab is clicked: it puts the classes of the new state on
+the elements, and calls `motion.transition`, which animates from the old state's values to the new
+one's:
+
+<Tabs syncKey="framework">
+<TabItem label="JavaScript">
+
+```html
+<div class="tabs">
+    <div class="tab tab-active" data-tab="Audio">Audio</div>
+    <div class="tab" data-tab="Video">Video</div>
+    <div class="tab" data-tab="Controls">Controls</div>
+    <div class="indicator" data-gf-id="tab-indicator"></div>
+    <div class="panel panel-active" data-tab="Audio" data-gf-id="audio-panel">…</div>
+    <div class="panel" data-tab="Video" data-gf-id="video-panel">…</div>
+    <div class="panel" data-tab="Controls" data-gf-id="controls-panel">…</div>
+</div>
+```
+
+```ts
+import { createMotion } from 'gameface-motion';
+import { library } from './animations';   // createMotion always takes a library, even if this screen only uses states
+import { tabsMotion } from './tabs.motion';
+
+const tabs = document.querySelector<HTMLElement>('.tabs')!;
+const indicator = tabs.querySelector<HTMLElement>('.indicator')!;
+const buttons = Array.from(tabs.querySelectorAll<HTMLElement>('.tab'));
+const panels = Array.from(tabs.querySelectorAll<HTMLElement>('.panel'));
+
+const motion = createMotion({ root: tabs, library, data: tabsMotion });
+let active = 'Audio';
+
+// 1. Your code changes the state: the classes of the new tab.
+function showState(state: string) {
+    buttons.forEach((b) => b.classList.toggle('tab-active', b.dataset.tab === state));
+    panels.forEach((p) => p.classList.toggle('panel-active', p.dataset.tab === state));
+    indicator.className = `indicator indicator-${state}`;
+}
+
+async function selectTab(to: string) {
+    const from = active;
+    if (from === to) return;
+    active = to;
+    showState(to);
+    await motion.transition('Tabs', from, to);   // 2. the library animates the values that change
+}
+
+buttons.forEach((b) => b.addEventListener('click', () => selectTab(b.dataset.tab!)));
+```
+
+</TabItem>
+<TabItem label="SolidJS">
+
+```tsx
+import { createSignal, For, onCleanup } from 'solid-js';
+import { createMotion } from 'gameface-motion';
+import { library } from './animations';   // createMotion always takes a library, even if this screen only uses states
+import { tabsMotion } from './tabs.motion';
+
+const TABS = [
+    { name: 'Audio', id: 'audio-panel' },
+    { name: 'Video', id: 'video-panel' },
+    { name: 'Controls', id: 'controls-panel' },
+];
+
+const SettingsTabs = () => {
+    let root!: HTMLDivElement;
+    const motion = createMotion({ root: () => root, library, data: tabsMotion });
+    onCleanup(() => motion.destroy());
+
+    const [active, setActive] = createSignal('Audio');
+
+    async function selectTab(to: string) {
+        const from = active();
+        if (from === to) return;
+        setActive(to);                               // 1. Solid updates the classes of the new tab
+        await motion.transition('Tabs', from, to);   // 2. the library animates the values that change
+    }
+
+    return (
+        <div ref={root} class="tabs">
+            <For each={TABS}>
+                {(tab) => (
+                    <div class="tab" classList={{ 'tab-active': active() === tab.name }} onClick={() => selectTab(tab.name)}>
+                        {tab.name}
+                    </div>
+                )}
+            </For>
+            <div class={`indicator indicator-${active()}`} data-gf-id="tab-indicator" />
+            <For each={TABS}>
+                {(tab) => (
+                    <div class="panel" classList={{ 'panel-active': active() === tab.name }} data-gf-id={tab.id}>
+                        …
+                    </div>
+                )}
+            </For>
+        </div>
+    );
+};
+```
+
+Setting the signal updates the classes right away, before `motion.transition` starts, so the
+transition animates from the old state's values to the new state's and then hands over to the
+new classes.
+
+</TabItem>
+</Tabs>
+
+<MotionPreview demo="states" />
+
+`values` is organised as element → property → state → value. Here, the element with
+`data-gf-id="tab-indicator"` sits at `x: 0px` in the Audio state and at `120px` in the Video state,
+so switching from Audio to Video slides it 120 pixels to the right, while the Audio panel fades
+out and the Video panel fades in. If an element or property has no value for the new state, it is
+left as it is.
+
+The library only animates **between** the states. While the transition plays, it writes the
+values itself; when the transition ends, it removes them, and the elements show what your CSS says
+for the new state. That is why the CSS and the motion data must describe the same values: if they
+differ, the element jumps to the CSS value at the end of the transition.
+
+Players often click through tabs quickly. If the state changes again while a transition is still
+running, the next transition starts from the values the elements show at that moment, so nothing
+jumps. Try clicking the tabs in the preview quickly.
+
+## Different timing for some changes
+
+`duration` and `ease` apply to every change in the group. When one particular change should feel
+different, for example a longer slide when jumping across two tabs, set its timing in `pairs`, using
+the key `"From>To"`:
+
+```ts
+Tabs: {
+    duration: 250,
+    pairs: { 'Audio>Controls': { duration: 400 } },
+    values: { … },
+}
+```
+
+## Playing extra animations on a change
+
+Sometimes a change deserves more than a smooth slide, such as a small pop on the icon of the tab
+that was just opened. `onChange` lets you play extra animations when a specific change happens:
+
+```ts
+Tabs: {
+    duration: 250,
+    values: { … },
+    onChange: [
+        { from: 'Audio', to: 'Video', mode: 'with',    play: { 'video-icon': ['pop'] } },
+        { from: 'Video', to: 'Audio', mode: 'instead', play: { 'tab-indicator': ['bounce-left'] } },
+    ],
+}
+```
+
+Each entry names the change it reacts to, the elements and the animations to play, and a `mode`:
+
+- With `'with'`, the animations play together with the normal transition. In the example, the
+  Video icon pops while the indicator slides over.
+- With `'instead'`, the elements listed in `play` skip their normal transition and play these
+  animations in its place. In the example, the indicator plays a custom `bounce-left` animation
+  when going back to Audio, instead of the usual slide.

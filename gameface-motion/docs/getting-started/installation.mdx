@@ -1,0 +1,44 @@
+---
+title: Installation
+sidebar:
+    order: 2
+---
+
+Install the package from npm:
+
+```shell
+npm install gameface-motion
+```
+
+The library uses [anime.js](https://animejs.com/) v4 for timing, and npm installs it for you as a
+dependency, so there is nothing else to add.
+
+## Using it with a bundler
+
+If your UI is built with a bundler such as Vite, import what you need from the package:
+
+```ts
+import { createMotion, animate, defineLibrary } from 'gameface-motion';
+```
+
+The package ships TypeScript types, so your editor shows the available options and catches
+misspelled settings while you type. anime.js is kept as a separate import in this build, which
+means your bundler includes it only once, even if parts of your UI also use anime.js directly.
+
+## Using it without a bundler
+
+For a plain HTML page, load the ready-made build from the `dist/` folder. It already contains
+anime.js and makes everything available on a global object called `gamefaceMotion`:
+
+```html
+<script src="node_modules/gameface-motion/dist/gameface-motion.js"></script>
+<script>
+    const { createMotion, animate } = gamefaceMotion;
+</script>
+```
+
+## Requirements
+
+The library is made for Gameface and writes styles through the CSS Typed OM, which Gameface
+supports. When the Typed OM is not available, it falls back to writing ordinary inline styles, so
+you can also open your UI in a regular browser to check an animation quickly.

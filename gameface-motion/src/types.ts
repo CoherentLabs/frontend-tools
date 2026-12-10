@@ -25,9 +25,26 @@ export interface Keyframe {
     from?: KeyframeValue | 'current';
     /** Easing of the segment arriving at this keyframe (F-213). */
     ease?: string;
-    /** Overrides the default: transform parts are relative, opacity and colours absolute (F-211). */
+    /**
+     * The spec's per-keyframe switch (F-211). Only the first keyframe's counts: `false` there
+     * makes the whole track absolute, like `{ absolute: true }` on the track.
+     */
     relative?: boolean;
 }
+
+/**
+ * A track with its options. `absolute: true` makes rotate and scale final values instead of
+ * offsets on the element's base: "rotate to 0deg" straightens any tilted element. Move (x / y)
+ * is the same either way; opacity and colours are always absolute. A plain keyframe list is
+ * a relative track.
+ */
+export interface TrackObject {
+    absolute?: boolean;
+    keyframes: Keyframe[];
+}
+
+/** A track as the editor saves it. */
+export type Track = Keyframe[] | TrackObject;
 
 /** One animation in the library. §14.1 */
 export interface AnimationDef {
@@ -36,7 +53,25 @@ export interface AnimationDef {
     ease?: string;
     repeat?: number | 'infinite';
     alternate?: boolean;
-    tracks: Record<PropName, Keyframe[]>;
+    tracks: Record<PropName, Track>;
+}
+
+/**
+ * One value of the shorthand: a value, `'current'` (first only: start from what the element
+ * shows), or a keyframe without `at`. The values are spread evenly over the duration.
+ */
+export type ShorthandValue = KeyframeValue | 'current' | Omit<Keyframe, 'at'>;
+
+/** A track written by hand: full keyframes, the shorthand list, or either with options. */
+export type TrackInput = Keyframe[] | ShorthandValue[] | { absolute?: boolean; keyframes: Keyframe[] | ShorthandValue[] };
+
+/** An animation written in code: a library entry whose tracks may use the shorthand. */
+export interface AnimationInput {
+    duration: number;
+    ease?: string;
+    repeat?: number | 'infinite';
+    alternate?: boolean;
+    tracks: Record<PropName, TrackInput>;
 }
 
 /** `src/assets/animations.json`. §14.1 */
@@ -56,7 +91,6 @@ export interface SlotEntryObject {
     ease?: string;
     repeat?: number | 'infinite';
     alternate?: boolean;
-    hold?: Hold;
 }
 
 /** An animation passed through a component prop (§12.1). */
@@ -64,8 +98,19 @@ export interface AnimationPropRef {
     prop: string;
 }
 
-/** A library name, an entry with overrides, or a component animation prop. */
-export type SlotEntry = string | SlotEntryObject | AnimationPropRef;
+/**
+ * A timeline played from a slot or a custom trigger (§16). The slot's promise waits for the
+ * whole timeline, so an element hides only when its On hide timeline has ended.
+ */
+export interface SlotTimelineRef {
+    timeline: string;
+}
+
+/** A library name, an entry with overrides, a component animation prop, or a timeline. */
+export type SlotEntry = string | SlotEntryObject | AnimationPropRef | SlotTimelineRef;
+
+/** What `play` takes: a slot entry, or an inline animation (code only; never in a motion file). */
+export type PlayEntry = SlotEntry | AnimationInput;
 
 export type SlotName = 'show' | 'hide' | 'loop' | 'create' | 'destroy' | 'timeline';
 
@@ -158,8 +203,11 @@ export interface MotionData {
 
 /** §23.3 */
 export interface Timeline {
-    /** Resolves when every clip has ended. */
-    play(): Promise<void>;
+    /**
+     * Resolves `true` when it ran to its end (or `finish()` skipped there), `false` when it was
+     * stopped, cleared or played again before it ended.
+     */
+    play(): Promise<boolean>;
     pause(): void;
     reverse(): void;
     /** Clears the inline values and resumes the slots on its elements. */
@@ -171,6 +219,71 @@ export interface Timeline {
     speed: number;
     readonly duration: number;
 }
+
+/** A timeline target in code: a `data-gf-id`, an element, or a getter read when it starts. */
+export type TimelineTarget = ElementId | HTMLElement | (() => HTMLElement | null | undefined);
+
+/** Where `add` places a clip: ms from the start, or `'+=N'` / `'-=N'` from the previous clip's end. */
+export type TimelineAt = number | `+=${number}` | `-=${number}`;
+
+/** Clip settings for `TimelineBuilder.add`. `stagger` as a number is `each`, from the first child. */
+export interface TimelineAddOptions {
+    at?: TimelineAt;
+    duration?: number;
+    trim?: ClipTrim | number;
+    ease?: string;
+    hold?: Hold;
+    blend?: 'replace' | 'add';
+    stagger?: number | { each: number; from: 'first' | 'last' | 'center' | 'random' };
+}
+
+/** A timeline written in code (`motion.createTimeline()`): plays like one from the motion file. */
+export interface TimelineBuilder extends Timeline {
+    /** Adds one clip. Without `at`, it starts where the previous clip added ends (the first at 0). */
+    add(target: TimelineTarget, animation: string | AnimationInput, options?: TimelineAddOptions): TimelineBuilder;
+    /**
+     * The `timelines` entry for a motion file. Throws if a target has no `data-gf-id` or an
+     * animation is inline, since a motion file names both.
+     */
+    toJSON(): TimelineDef;
+}
+
+/** Options of `animate()`. */
+export interface AnimateOptions {
+    /** ms. Default 300. */
+    duration?: number;
+    /** Default `outQuad`. */
+    ease?: string;
+    delay?: number;
+    repeat?: number | 'infinite';
+    alternate?: boolean;
+    /** ms between targets, or how to order them. */
+    stagger?: number | { each: number; from?: 'first' | 'last' | 'center' | 'random' };
+    /** `replace` (default): the newest wins. `add`: on top of what plays. */
+    blend?: 'replace' | 'add';
+    /** `false` to start it later with `play()`. */
+    autoplay?: boolean;
+}
+
+/** `animate()` in one object: the tracks and the options together. */
+export interface AnimateDef extends AnimateOptions {
+    tracks: Record<PropName, TrackInput>;
+}
+
+/**
+ * A running `animate()`. Await it like `play`: `true` when it ran to the end, `false` when
+ * it was stopped or interrupted.
+ */
+export interface AnimateHandle extends PromiseLike<boolean> {
+    play(): void;
+    pause(): void;
+    reverse(): void;
+    seek(t: number): void;
+    /** Stops it and clears the values it wrote. */
+    stop(): void;
+}
+
+export type AnimateTargets = HTMLElement | ArrayLike<HTMLElement>;
 
 export interface SeekTarget {
     animation?: string;
@@ -185,7 +298,13 @@ export interface Motion {
      * `false` when one was interrupted (stopped, cleared, or a hide reversed by a show).
      * MotionShow unmounts only on `true`.
      */
-    play(el: HTMLElement | HTMLElement[], anim: SlotEntry | SlotEntry[]): Promise<boolean>;
+    /** A library name, an entry with overrides, a timeline, or an inline animation (shorthand allowed). */
+    play(el: HTMLElement | HTMLElement[], anim: PlayEntry | PlayEntry[]): Promise<boolean>;
+    /** A one-off animation on these elements, cleared with this instance (`clearMotion`). */
+    animate(targets: AnimateTargets, tracks: Record<PropName, TrackInput>, options?: AnimateOptions): AnimateHandle;
+    animate(targets: AnimateTargets, def: AnimateDef): AnimateHandle;
+    /** A timeline written in code. */
+    createTimeline(): TimelineBuilder;
     stop(el: HTMLElement): void;
     reverse(el: HTMLElement): void;
     slot(el: HTMLElement, slot: SlotName): Promise<boolean>;
@@ -217,7 +336,8 @@ export interface Motion {
 export interface MotionOptions {
     /** The screen or component root, or a getter for it (Solid refs are set after mount). */
     root: HTMLElement | (() => HTMLElement);
-    data: MotionData;
+    /** Slots, states, timelines. Leave it out for a screen that only plays animations. */
+    data?: MotionData;
     library: Library;
     /**
      * Finds the elements of an id. Default: `[data-gf-id]` / `[data-gf-iid]` inside the root.

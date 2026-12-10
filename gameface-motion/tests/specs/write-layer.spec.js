@@ -141,8 +141,9 @@ describe('Write layer', () => {
             const els = [el('b1'), el('c1'), ...document.querySelectorAll('.dot')];
             const lefts = () => els.map((e) => e.getBoundingClientRect().left);
             const home = lefts();
-            const done = motion.play(els, 'move-right');   // x 0 -> 40px
-            await frames(4);
+            const done = motion.play(els, 'move-right');   // x 0 -> 40px in 200 ms
+            // Measure as soon as it has moved: test frames can be long.
+            do await frames(1); while (lefts()[0] === home[0]);
             const mid = lefts();
             await done;
             await frames(2);

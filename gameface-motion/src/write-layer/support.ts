@@ -4,8 +4,8 @@
  * The defaults are Gameface's documented CSSUnitValue properties
  * (content_development/csstypedobjectmodel), minus `font-size`, which the
  * benchmark found silently ignored when animated (§14.4). The Gameface support
- * list (D-83, `typed-om.*` items) decides the final set per version; pass it in
- * with `setTypedOMProperties`.
+ * list (D-83, `typed-om.*` items) decides the final set per version. Internal for now:
+ * `setTypedOMProperties` is not exported from the package entry.
  */
 const DEFAULT_TYPED_OM_PROPERTIES = [
     'opacity',

@@ -1,0 +1,110 @@
+---
+title: Timeline
+sidebar:
+    order: 3
+---
+
+A timeline plays several animations on several elements in a fixed order, and can be paused,
+sped up and scrubbed like a video. You get one from
+[motion.timeline(name)](/gameface-motion/api/motion/timeline/) for a timeline in the motion data,
+or from [motion.createTimeline()](/gameface-motion/api/motion/create-timeline/) for one built in
+code. Both have the methods below.
+
+```ts
+const reward = motion.timeline('reward');
+
+await reward.play();
+```
+
+While a timeline plays, it controls its elements: their other animations stop where they are, and
+`play`, `animate`, slots and transitions skip them until the timeline ends or is stopped.
+
+## play()
+
+```ts
+timeline.play(): Promise<boolean>
+```
+
+Starts the timeline, or resumes it after `pause()`. Otherwise it starts over from the beginning and
+looks up its elements again, so elements added since the last play are included.
+
+Returns a `Promise<boolean>`: `true` when the timeline ran to its end (or `finish()` jumped there),
+`false` when it was stopped, cleared or started over before it ended. A resumed play keeps the
+promise of the play it resumes.
+
+## pause()
+
+```ts
+timeline.pause(): void
+```
+
+Pauses the timeline where it is. Call `play()` to resume.
+
+## reverse()
+
+```ts
+timeline.reverse(): void
+```
+
+Plays the timeline backwards from where it is now.
+
+## stop()
+
+```ts
+timeline.stop(): void
+```
+
+Stops the timeline, removes the values it wrote and gives its elements back, so other animations
+can play on them again. The promise of `play()` resolves to `false`.
+
+## seek(ms)
+
+```ts
+timeline.seek(ms: number): void
+```
+
+Shows the timeline at the given time, in milliseconds. It works while playing, paused, or before
+the timeline has ever played, which makes it useful for scrubbing with a slider.
+
+## finish()
+
+```ts
+timeline.finish(): void
+```
+
+Jumps to the end. If the timeline was playing, its `play()` promise resolves to `true`, as if it
+had played to the end. Use it to let the player skip an intro.
+
+## speed
+
+```ts
+timeline.speed: number
+```
+
+How fast the timeline plays. `1` (the default) is normal speed, `0.5` half speed, `2` double speed.
+You can change it while the timeline plays.
+
+## duration
+
+```ts
+timeline.duration: number   // read-only
+```
+
+The length of the timeline in milliseconds, from the start to the end of its last clip.
+
+## Example
+
+```ts
+const intro = motion.timeline('intro');
+const skip = document.querySelector<HTMLElement>('.skip-button')!;
+
+skip.addEventListener('click', () => intro.finish());
+
+if (await intro.play()) {
+    startGame();   // played to the end, or skipped
+}
+```
+
+## See also
+
+- [Timelines](/gameface-motion/concepts/timelines/), with a live example

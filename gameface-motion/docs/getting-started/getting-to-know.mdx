@@ -1,0 +1,280 @@
+---
+title: Getting to know Gameface Motion
+sidebar:
+    order: 3
+---
+
+import MotionDiagram from '@components/MotionDiagram.astro';
+import MotionPreview from '@components/MotionPreview.astro';
+
+`gameface-motion` has only a few parts, and you don't need all of them at once. You can animate an
+element with a single function call, and for most screens the first two steps on this page are all
+you need. The last section describes an optional extra, motion data, and when it is worth using.
+Each step is a complete example with a live preview.
+
+<MotionDiagram kind="flow" />
+
+The diagram shows the two ways an animation reaches an element:
+
+- **Inline:** `animate()` plays an animation that you write right where you call it. Nothing has to
+  be set up first, which makes it the quickest option for one-off effects.
+- **Reusable:** you write your animations once, by name, in a **library**. A **motion instance**,
+  created with `createMotion` for one screen, plays them on the elements inside the screen's
+  `root`, through methods such as `play`, `show`, `hide` and `stop`, and cleans everything up with
+  `destroy`. **Motion data** (dashed) is an optional extra input of the motion instance; it
+  describes things like show and hide animations or an element's own transform, but never plays
+  anything itself.
+
+Step 1 below walks through the inline path, step 2 through the reusable one, and the last section
+explains when motion data is worth adding.
+
+## 1. Inline: `animate()`
+
+Say your UI shows a coin when the player collects a reward, and the coin should hop when that
+happens:
+
+```html
+<div class="reward">
+    <div class="coin"></div>
+    <div class="reward-text">+50</div>
+</div>
+```
+
+The simplest way to animate it needs no setup at all. You call `animate()` with the element, the
+values to animate and the duration:
+
+```ts
+import { animate } from 'gameface-motion';
+
+const coin = document.querySelector<HTMLElement>('.coin')!;
+
+function onRewardCollected() {
+    animate(coin, { y: ['0px', '-20px', '0px'] }, { duration: 400 });
+}
+```
+
+The `y` track moves the coin up and down: it starts at its place (`0px`), rises 20 pixels
+(`-20px`), and comes back (`0px`), all within 400 ms.
+
+<MotionPreview demo="coin" />
+
+This is all you need for a quick effect in one place. It gets inconvenient when the same animation
+is used in many places: you repeat its values everywhere, and changing it means finding every copy.
+
+## 2. Reusable: the library and the motion instance
+
+Now a bigger example: a pause menu that slides in when it opens and fades out when it closes, and
+whose **Quit** button shakes when pressed, to ask the player whether they are sure.
+
+```html
+<div class="pause-menu" style="display: none">
+    <div class="title">Paused</div>
+    <div class="button resume">Resume</div>
+    <div class="button quit">Quit</div>
+</div>
+```
+
+These animations are not specific to this menu. Other screens will want to slide in, fade out and
+shake too, so instead of writing their values where you play them, you give each animation a name
+and write it once, in an **animation library**:
+
+```ts
+// animations.ts: one library for your whole UI
+import { defineLibrary } from 'gameface-motion';
+
+export const library = defineLibrary({
+    'slide-up': { duration: 300, ease: 'outQuad', tracks: { y: ['20px', '0px'], opacity: [0, 1] } },
+    'fade-out': { duration: 200, tracks: { opacity: ['current', 0] } },
+    'shake':    { duration: 300, tracks: { x: ['0px', '-6px', '6px', '-3px', '0px'] } },
+});
+```
+
+A library is plain data: an object with your animations, each under its name. `defineLibrary` is a
+helper that builds this object for you. It adds the format's version number, expands the short way
+of writing values into full keyframes, and warns in the console about mistakes such as a
+misspelled property. It doesn't play anything. Because the result is plain data, the library can
+also be a JSON file that you import instead.
+
+To play the animations by name, the menu needs a **motion instance**, which you create with
+`createMotion`. The library only describes animations; the motion instance is the part that plays
+them. You create one for the screen, give it the screen's root element and the library, and then
+play animations through it:
+
+```ts
+// pause-menu.ts
+import { createMotion } from 'gameface-motion';
+import { library } from './animations';
+
+const menu = document.querySelector<HTMLElement>('.pause-menu')!;
+const quitButton = menu.querySelector<HTMLElement>('.quit')!;
+
+const motion = createMotion({ root: menu, library });
+
+export async function openMenu() {
+    menu.style.display = 'flex';
+    await motion.play(menu, 'slide-up');
+}
+
+export async function closeMenu() {
+    // Hide the menu only if the fade-out finished (it returns false if something interrupted it).
+    if (await motion.play(menu, 'fade-out')) menu.style.display = 'none';
+}
+
+quitButton.addEventListener('click', () => motion.play(quitButton, 'shake'));
+```
+
+<MotionPreview demo="menu-play" />
+
+The library and the motion instance are separate because they have different lifetimes. The
+library is written once and shared by every screen. A motion instance belongs to one screen: it
+exists while the screen exists, and it keeps track of everything it plays there. That is what lets
+it handle a new animation that starts while another is still playing on the same element (try
+**Open menu** and **Close menu** quickly), and what lets one call stop everything when the screen
+is removed:
+
+```ts
+motion.destroy();
+```
+
+### One library, or one per screen?
+
+Each motion instance takes one library, and since every screen has its own instance, every screen
+can have its own library. You don't need to put all your animations into a single file.
+
+A common setup is a shared library with the animations used everywhere, such as `slide-up` and
+`fade-out`, plus a few animations that only one screen uses. Because a library is plain data, and
+`defineLibrary` also accepts animations that were already defined, a screen can build its own
+library from the shared one and add its own animations to it:
+
+```ts
+// pause-menu.ts
+import { createMotion, defineLibrary } from 'gameface-motion';
+import { library as shared } from './animations';
+
+const library = defineLibrary({
+    ...shared.animations,                                          // everything from the shared library
+    'menu-pop': { duration: 250, tracks: { scale: [0.9, 1] } },    // only for the pause menu
+});
+
+const motion = createMotion({ root: menu, library });
+```
+
+An animation used in only one place doesn't need a library at all. `motion.play` also accepts the
+animation itself instead of a name:
+
+```ts
+motion.play(quitButton, { duration: 250, tracks: { scale: [0.9, 1] } });
+```
+
+### This is enough for most screens
+
+A library and `motion.play` are all most screens need. Moments such as "the player took damage"
+are simply functions in your code that play an animation:
+
+```ts
+const healthBar = document.querySelector<HTMLElement>('.health-bar')!;
+
+export function onDamage() {
+    motion.play(healthBar, 'shake');
+}
+```
+
+For show and hide animations, the library can also read the animation names from attributes in
+the markup, such as `data-motion-show="slide-up"`, and play them when you call `motion.show(el)`
+and `motion.hide(el)`. The [Quick start](/gameface-motion/getting-started/quick-start/) shows this,
+and [Slots and triggers](/gameface-motion/concepts/slots-and-triggers/) describes it in detail.
+
+## Optional: motion data
+
+Everything above works without this section. **Motion data** is an optional object you can pass to
+`createMotion` as its `data` option. It describes a screen's animations in one place, instead of in
+your code: which element plays which animation when it is shown, hidden or when one of your events
+happens. Most of what it does can also be done from code, so you only need it in these cases:
+
+| You want to… | With motion data | Without motion data |
+|---|---|---|
+| keep the `transform` an element has in its CSS while animating it | `base` | not possible; see [Relative and absolute values](/gameface-motion/concepts/relative-and-absolute/) |
+| animate between the states of a component, such as tabs | `states` | not possible; see [State transitions](/gameface-motion/concepts/state-transitions/) |
+| play a timeline when an element is shown or hidden | a timeline in a slot | play the timeline yourself before `hide` / after `show` |
+| list all of a screen's reactions in one place | `elements` (slots and custom triggers) | functions in your code that call `motion.play` |
+| keep a sequence under a name | `timelines` | build it in code with `motion.createTimeline()` |
+
+### An example
+
+Here the screen is a HUD with a health bar and the pause menu:
+
+```html
+<div class="hud">
+    <div class="health-bar" data-gf-id="health-bar">…</div>
+    <div class="pause-menu" data-gf-id="pause-menu" style="display: none">…</div>
+</div>
+```
+
+The motion data refers to elements by their `data-gf-id` attribute, and to animations by their
+names in the library. It says that the menu plays `slide-up` when it is shown and `fade-out` when
+it is hidden, and that the health bar plays `shake` on an event called `onDamage`:
+
+```ts
+// hud.ts
+import { createMotion, defineMotion } from 'gameface-motion';
+import { library } from './animations';
+
+const hud = document.querySelector<HTMLElement>('.hud')!;
+const menu = hud.querySelector<HTMLElement>('.pause-menu')!;
+
+const data = defineMotion({
+    elements: {
+        'pause-menu': { show: ['slide-up'], hide: ['fade-out'] },
+        'health-bar': { custom: { onDamage: ['shake'] } },
+    },
+});
+
+const motion = createMotion({ root: hud, library, data });
+
+export const openMenu  = () => motion.show(menu);            // displays the menu and plays slide-up
+export const closeMenu = () => motion.hide(menu);            // plays fade-out, then sets display: none
+export const onDamage  = () => motion.trigger('onDamage');   // plays shake on the health bar
+```
+
+<MotionPreview demo="menu-file" />
+
+The result is the same as in step 2. The difference is where the decisions live: your game code
+only says *what happened* (the menu opens, the player took damage), and the motion data says
+*which animation* that means. To change an animation, you change the motion data, not the code.
+
+`show`, `hide` and `trigger` are methods of every motion instance, with or without motion data;
+the motion data only fills in which animation each of those moments plays. What they play is
+controlled like anything else: each returns a promise that tells you whether it finished or was
+interrupted, and `motion.stop(el)` and `motion.reverse(el)` work on it. For pausing or jumping to a
+point in time, use a [timeline](/gameface-motion/concepts/timelines/).
+
+### `defineMotion` is only a helper
+
+`defineMotion` doesn't play anything and doesn't create the motion data's behaviour. It returns
+your object with the format's version number added, and gives you type checking and
+autocompletion while you write it. You can write the same object yourself, or import it from a
+JSON file:
+
+```ts
+const data = {
+    schemaVersion: 1,
+    elements: {
+        'pause-menu': { show: ['slide-up'], hide: ['fade-out'] },
+        'health-bar': { custom: { onDamage: ['shake'] } },
+    },
+};
+
+const motion = createMotion({ root: hud, library, data });
+```
+
+## Which parts do you need?
+
+| You want to… | Use |
+|---|---|
+| play a quick, one-off effect | `animate()` |
+| reuse animations and play them from your code | a library and `createMotion({ root, library })`, then `motion.play` |
+| show and hide elements with animations | `motion.show` / `motion.hide`, with `data-motion-*` attributes in the markup |
+| keep CSS transforms, animate between states, or keep all of a screen's reactions in one place | add motion data (`data`) |
+
+The [Quick start](/gameface-motion/getting-started/quick-start/) builds on these steps with
+staggered animations, loops and an intro sequence, in plain JavaScript and in SolidJS.

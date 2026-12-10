@@ -1,0 +1,39 @@
+---
+title: 'motion.release()'
+sidebar:
+    label: 'release()'
+    order: 40
+---
+
+```ts
+motion.release(el: HTMLElement): void
+```
+
+Call it when an element is about to be removed from the page. It stops the element's animations,
+takes it out of any playing timeline (the rest of the timeline goes on), and forgets everything the
+library kept about it, so nothing holds on to the removed element.
+
+## Parameters
+
+| Parameter | Type | Description |
+|---|---|---|
+| `el` | `HTMLElement` | The element being removed. |
+
+## Example
+
+```ts
+if (await motion.slot(item, 'destroy')) {
+    item.remove();
+    motion.release(item);
+}
+```
+
+## Good to know
+
+- It doesn't remove the styles the library wrote, since the element is going away anyway.
+- You don't need it when the whole screen closes: [destroy](/gameface-motion/api/motion/destroy/)
+  covers that.
+
+## See also
+
+- [Cleanup and frameworks](/gameface-motion/concepts/cleanup/)

@@ -1,0 +1,54 @@
+---
+title: 'motion.show()'
+sidebar:
+    label: 'show()'
+    order: 10
+---
+
+```ts
+motion.show(el: HTMLElement): Promise<boolean>
+```
+
+Makes an element visible and plays its `show` slot, then starts its `loop` slot. Use it together
+with [hide](/gameface-motion/api/motion/hide/) for anything that appears and disappears, such as
+menus, popups and notifications.
+
+## Parameters
+
+| Parameter | Type | Description |
+|---|---|---|
+| `el` | `HTMLElement` | The element to show. Its slots come from the motion data (by its `data-gf-id`) or from `data-motion-*` attributes on it. |
+
+## Returns
+
+A `Promise<boolean>`: `true` when the show animation ran to its end, `false` when it was
+interrupted, for example by a `hide`. When the element has no `show` slot, it resolves to `true`
+right away.
+
+## Example
+
+```html
+<div class="pause-menu" data-motion-show="slide-up" data-motion-hide="fade-out" style="display: none">
+    …
+</div>
+```
+
+```ts
+const menu = document.querySelector<HTMLElement>('.pause-menu')!;
+
+await motion.show(menu);
+// later
+await motion.hide(menu);
+```
+
+## Good to know
+
+- It removes `display: none` only if it was set inline, in the `style` attribute, which is what
+  [hide](/gameface-motion/api/motion/hide/) sets. An element hidden by a CSS class stays hidden;
+  remove the class yourself before calling `show`.
+- If the element is still hiding, the hide is reversed from where it is, so there's no jump.
+- The `loop` slot starts only when the show ran to its end.
+
+## See also
+
+- [Slots and triggers](/gameface-motion/concepts/slots-and-triggers/)

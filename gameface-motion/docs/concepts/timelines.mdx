@@ -1,0 +1,171 @@
+---
+title: Timelines
+sidebar:
+    order: 4
+---
+
+import TimelinePreview from '@components/TimelinePreview.astro';
+
+:::note[What you need]
+A motion instance. Timelines built in code with `motion.createTimeline()` need no motion data.
+Named timelines, played with `motion.timeline(name)` or from a slot, are stored in the `timelines`
+section of the motion data.
+:::
+
+A single animation changes one element. Many moments in a game UI, though, are made of several
+animations that have to fit together in time. Think of a reward screen: the badge fills up, its icon
+pops as soon as the badge is full, and a burst of sparks appears just before the icon settles.
+Starting these with separate calls and delays quickly becomes fragile. A **timeline** describes the
+whole sequence in one place and plays it as one piece, which also means you can pause it, play it
+backwards or jump to any moment in it.
+
+A timeline is made of **clips**. A clip is one animation from your library, placed on one element
+at a certain start time, with optional settings of its own. All the clips on the same element form
+that element's **track**.
+
+## Building a timeline in code
+
+`motion.createTimeline()` gives you an empty timeline, and each call to `add` places one clip on
+it. Here is the reward from the introduction: a "Level up" card whose progress bar fills, whose
+star icon pops once the bar is full, and whose sparks fly up just before the pop settles.
+
+```html
+<div class="reward">
+    <div class="sparks">
+        <span class="spark"></span><span class="spark"></span><span class="spark"></span>
+        <span class="spark"></span><span class="spark"></span>
+    </div>
+    <div class="icon">★</div>
+    <div class="bar"><div class="fill"></div></div>
+    <div class="label">Level up</div>
+</div>
+```
+
+```ts
+import { createMotion, defineLibrary } from 'gameface-motion';
+
+const library = defineLibrary({
+    'fill-up':      { duration: 700, ease: 'inOutQuad', tracks: { scaleX: [0, 1] } },
+    'icon-pop':     { duration: 400, tracks: { scale: [0, 1], opacity: [0, 1] } },
+    'sparks-burst': { duration: 400, ease: 'outQuad', tracks: { y: ['0px', '-28px'], opacity: [0, 1, 0] } },
+});
+
+const root = document.querySelector<HTMLElement>('.reward')!;
+const badge = root.querySelector<HTMLElement>('.fill')!;
+const icon = root.querySelector<HTMLElement>('.icon')!;
+const sparks = root.querySelector<HTMLElement>('.sparks')!;
+
+const motion = createMotion({ root, library });
+
+const reward = motion.createTimeline()
+    .add(() => badge,  'fill-up')                                   // starts at 0
+    .add(() => icon,   'icon-pop',     { ease: 'outBack(1.7)' })    // starts right after fill-up ends
+    .add(() => sparks, 'sparks-burst', { at: '-=100', stagger: 40 }); // starts 100 ms before icon-pop ends
+
+const finished = await reward.play();
+```
+
+The preview below runs this timeline. Under the card, each row is one clip, drawn where it sits in
+time, and the red line is the current time. `fill-up` takes the first 700 ms; `icon-pop` follows
+it without a gap; `sparks-burst` starts 100 ms before `icon-pop` ends, and because of the stagger,
+each of the five sparks starts 40 ms after the one before, which is why its row shows five short
+bars. Press **Play**, **Pause** to stop at any moment, or drag across the rows to jump to a point
+in time, which is what the timeline's `seek` does. **Speed** slows the timeline down to a quarter.
+
+<TimelinePreview />
+
+`add` takes three arguments:
+
+| Argument | What it takes |
+|---|---|
+| target | The element the clip plays on: its `data-gf-id`, the element itself, or a function that returns the element. A function is called when the timeline starts, which is handy when the element doesn't exist yet when you build the timeline, as with refs in Solid. |
+| animation | The name of an animation in your library, or an animation written on the spot with the [shorthand](/gameface-motion/concepts/animations/#the-shorthand). |
+| options | Where the clip starts (`at`), plus any of the clip settings described below. |
+
+The `at` option decides when the clip starts. A number is a time in milliseconds from the start of
+the timeline. A string places the clip relative to the end of the clip added just before it:
+`'+=0'` starts right when it ends, `'+=100'` starts 100 ms after it, and `'-=100'` starts 100 ms
+before it ends, so the two overlap. When you leave `at` out, the clip starts right after the
+previous one, and the very first clip starts at 0.
+
+The end of the previous clip is the end of its own animation, taking its `duration` and `trim`
+into account. Its stagger is not included: if the previous clip staggers its animation over
+several children, `'+=0'` follows the first child, not the last.
+
+### Turning a timeline into JSON
+
+`toJSON()` returns the timeline in the format of motion data. This lets you build and tune a
+sequence in code and then move it into a JSON file once it is final:
+
+```ts
+const json = motion.createTimeline().add('badge', 'fill-up').add('icon', 'icon-pop').toJSON();
+```
+
+Motion data refers to elements by `data-gf-id` and to animations by name, so `toJSON()` throws an
+error if a clip targets an element without a `data-gf-id`, or uses an animation written on the spot
+instead of one from the library.
+
+## Timelines in motion data
+
+Motion data can also hold named timelines, written out in full. Each track names its target
+element, and each clip has an `id`, the animation's name and a `start` time in milliseconds:
+
+```ts
+const data = defineMotion({
+    timelines: {
+        'reward-in': {
+            tracks: [
+                { target: 'badge',  clips: [{ id: 'c1', animation: 'fill-up',  start: 0, duration: 700 }] },
+                { target: 'icon',   clips: [{ id: 'c2', animation: 'icon-pop', start: 700, ease: 'outBack(1.7)' }] },
+                { target: 'sparks', clips: [{ id: 'c3', animation: 'sparks-burst', start: 1000, stagger: { each: 40, from: 'first' } }] },
+            ],
+        },
+    },
+});
+
+await motion.timeline('reward-in').play();
+```
+
+`motion.timeline(name)` returns the timeline, which you can then play, pause or seek. A timeline
+from the motion data can also be played from a slot with `{ timeline: 'reward-in' }`, so it runs
+whenever an element is shown or hidden; see
+[Slots and triggers](/gameface-motion/concepts/slots-and-triggers/#playing-a-timeline-from-a-slot).
+
+## Clip settings
+
+Every clip can adjust how its animation plays, without changing the animation in the library:
+
+| Setting | What it does |
+|---|---|
+| `duration` | Makes the animation longer or shorter for this clip only. |
+| `trim` | Plays only part of the animation. `{ start, end }` are times in the animation's own milliseconds, measured before any `duration` change. A plain number is the same as `{ end }`. |
+| `ease` | Uses a different easing curve for this clip. |
+| `hold` | Decides whether the element keeps the clip's values outside the clip's time. With `'after'`, the default, the element keeps the last values once the clip has ended. With `'before'`, it already shows the first values before the clip starts. `'both'` does both, and `'none'` neither. |
+| `blend` | Decides what happens when clips on the same element overlap. With `'replace'`, the default, the clip that started most recently wins. With `'add'`, the values of the overlapping clips are added together (and scales multiplied). |
+| `stagger` | Plays the animation on each **child** of the target in turn, for example `{ each: 40, from: 'first' }`. In `add`, a plain number means `each`, starting from the first child. The children are collected when the timeline starts. |
+
+A clip whose animation starts from `'current'` picks up the element exactly as the earlier clips
+have left it at that moment, so consecutive clips flow into each other.
+
+`trim` also lets you split one animation into two parts with a pause in between. Add the same
+animation twice: the first clip with `trim: { end: 200 }` plays its first 200 ms, and the second,
+placed later, with `trim: { start: 200 }` plays the rest.
+
+## Playing and scrubbing
+
+A timeline, whether built in code or taken from motion data, has these controls:
+
+| Member | What it does |
+|---|---|
+| `play()` | Plays the timeline from the start, or continues it after `pause()`. The promise resolves to `true` when the timeline reaches its end, and to `false` when it is stopped or played again before that. |
+| `pause()` | Pauses the timeline where it is. |
+| `reverse()` | Plays the timeline backwards from its current point. |
+| `seek(ms)` | Shows the timeline as it looks at that time, which is useful for previews and scrubbing. |
+| `finish()` | Jumps straight to the end. If the timeline was playing, its `play()` promise resolves to `true`. |
+| `stop()` | Stops the timeline and removes the styles it wrote, so the elements return to how they looked before. |
+| `speed` | The playback speed. `1` is normal, `0.5` half speed, `2` double speed. |
+| `duration` | The total length of the timeline in milliseconds (read only). |
+
+While a timeline plays, it is in charge of its elements. Other animations on those elements stop
+when it starts, and their slots don't play until the timeline ends or is stopped, so nothing else
+can disturb the sequence.

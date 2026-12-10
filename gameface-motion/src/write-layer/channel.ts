@@ -30,6 +30,8 @@ export interface Channel {
     onOrphan?: () => void;
     /** Set while the channel waits for the next flush. */
     queued?: boolean;
+    /** Properties whose values are final values, not offsets on the base (absolute rotate / scale tracks). */
+    absolute?: Record<string, boolean>;
 }
 
 let nextSeq = 0;

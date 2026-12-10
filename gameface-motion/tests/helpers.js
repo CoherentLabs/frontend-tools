@@ -36,6 +36,20 @@ const library = {
             duration: 200, ease: 'linear',
             tracks: { x: [{ at: 0, from: 'current' }, { at: 200, to: '0px' }] },
         },
+        // Absolute tracks (decision doc §3, option A): final values, whatever the element's base.
+        'straighten': {
+            duration: 200, ease: 'linear',
+            tracks: { rotate: { absolute: true, keyframes: [{ at: 0, from: 'current' }, { at: 200, to: '0deg' }] } },
+        },
+        // The spec's form (F-211): relative: false on the first keyframe.
+        'straighten-spec': {
+            duration: 200, ease: 'linear',
+            tracks: { rotate: [{ at: 0, from: 'current', relative: false }, { at: 200, to: '0deg' }] },
+        },
+        'grow-to-1': {
+            duration: 200, ease: 'linear',
+            tracks: { scale: { absolute: true, keyframes: [{ at: 0, to: 0.5 }, { at: 200, to: 1 }] } },
+        },
     },
 };
 
@@ -43,11 +57,13 @@ const data = {
     schemaVersion: 1,
     outroTimeout: 1000,
     // d1: a skewed base, which can't be split into parts: a CSSMatrixComponent (§14.4, F-235).
-    base: { a1: { rotate: '12deg' }, d1: { matrix: 'matrix(1, 0, 0.364, 1, 0, 0)' } },
+    base: { a1: { rotate: '12deg' }, d1: { matrix: 'matrix(1, 0, 0.364, 1, 0, 0)' }, e1: { scale: 0.8 } },
     elements: {
         a1: { show: ['slide-up'], hide: ['fade-out'], custom: { onDamage: ['pop'] } },
         b1: { timeline: ['spin'] },
         c1: { timeline: ['move-right'] },
+        // Timelines in slots (§16): the element waits for the whole timeline.
+        h1: { show: [{ timeline: 'h1-in' }], hide: [{ timeline: 'h1-out' }] },
     },
     states: {
         Tabs: {
@@ -99,6 +115,8 @@ const data = {
                 ],
             }],
         },
+        'h1-in': { tracks: [{ target: 'h1', clips: [{ id: 'i1', animation: 'move-right', start: 0, duration: 300 }] }] },
+        'h1-out': { tracks: [{ target: 'h1', clips: [{ id: 'o1', animation: 'move-left', start: 0, duration: 300 }] }] },
         'stagger': {
             tracks: [
                 { target: 'g1', clips: [{ id: 's1', animation: 'move-right', start: 0, stagger: { each: 50, from: 'first' } }] },
@@ -116,6 +134,9 @@ function setupMotion() {
         <div class="box" data-gf-id="b1"></div>
         <div class="box" data-gf-id="c1"></div>
         <div class="box" data-gf-id="d1"></div>
+        <div class="box" data-gf-id="e1"></div>
+        <div class="box" data-gf-id="h1"></div>
+        <div class="box" data-gf-id="m1" data-motion-show="slide-up" data-motion-hide="fade-out"></div>
         <div class="group" data-gf-id="g1"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>`;
     window.motion = gamefaceMotion.createMotion({ root: container(), data, library });
     return true;

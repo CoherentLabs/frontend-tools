@@ -1,6 +1,6 @@
 {
   "name": "gameface-motion",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Framework-free animation runtime for Gameface: plays declarative JSON animations on anime.js timing through a CSS Typed OM write layer, with timelines and seek.",
   "main": "dist/gameface-motion.js",
   "module": "esm/gameface-motion.js",

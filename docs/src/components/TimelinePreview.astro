@@ -1,0 +1,368 @@
+---
+// Live preview for the gameface-motion "Timelines" page. The top runs the page's example timeline
+// with the real library (through the @gameface-motion alias); the bottom draws its clips on a time
+// axis with a playhead. Play / Pause / speed call the timeline's own play(), pause() and speed;
+// dragging over the clips calls seek(). The timeline has no current-time getter, so the playhead
+// keeps its own clock, started, paused and resumed together with the timeline.
+const sparks = [0, 1, 2, 3, 4];
+// The clips of the example, in ms: the same numbers the add() calls produce.
+const STAGGER = 40;
+const rows = [
+    { target: 'badge', animation: 'fill-up', note: 'at 0', clips: [[0, 700]] },
+    { target: 'icon', animation: 'icon-pop', note: 'right after fill-up', clips: [[700, 1100]] },
+    { target: 'sparks', animation: 'sparks-burst', note: "at '-=100', stagger 40", clips: sparks.map((i) => [1000 + i * STAGGER, 1400 + i * STAGGER]) },
+];
+const AXIS = 1600;
+const ticks = [0, 200, 400, 600, 800, 1000, 1200, 1400, 1600];
+const pct = (ms: number) => `${(ms / AXIS) * 100}%`;
+---
+
+<div class="tp not-content" data-tp-axis={AXIS}>
+    <div class="tp-stage">
+        <div class="tp-card">
+            <div class="tp-top">
+                <div class="tp-sparks" data-tp="sparks">
+                    {sparks.map((i) => <span class="tp-spark" style={`--i: ${i}`} />)}
+                </div>
+                <div class="tp-icon" data-tp="icon">★</div>
+            </div>
+            <div class="tp-bar"><div class="tp-fill" data-tp="badge" /></div>
+            <div class="tp-label">Level up</div>
+        </div>
+    </div>
+
+    <div class="tp-chart">
+        <div class="tp-names">
+            {rows.map((row) => (
+                <div class="tp-name">
+                    <span class="tp-target">{row.target}</span>
+                    <span class="tp-note">{row.note}</span>
+                </div>
+            ))}
+            <div class="tp-name tp-axis-name">ms</div>
+        </div>
+        <div class="tp-lanes" data-tp="lanes" title="Drag to scrub">
+            {rows.map((row) => (
+                <div class="tp-lane">
+                    {row.clips.map(([start, end], i) => (
+                        <div
+                            class:list={['tp-clip', row.clips.length > 1 && 'tp-clip-thin']}
+                            data-start={start}
+                            data-end={end}
+                            style={`left: ${pct(start)}; width: ${pct(end - start)}; ${row.clips.length > 1 ? `top: ${4 + i * 6}px;` : ''}`}
+                        >
+                            {i === 0 && row.clips.length === 1 && <span>{row.animation}</span>}
+                        </div>
+                    ))}
+                    {row.clips.length > 1 && <span class="tp-stagger-label" style={`right: calc(100% - ${pct(row.clips[0][0])} + 8px)`}>{row.animation} ×{row.clips.length}</span>}
+                </div>
+            ))}
+            <div class="tp-axis">
+                {ticks.map((t) => <span style={`left: ${pct(t)}`}>{t}</span>)}
+            </div>
+            <div class="tp-playhead" data-tp="playhead" />
+        </div>
+    </div>
+
+    <div class="tp-controls">
+        <button data-tp-action="play">Play</button>
+        <button data-tp-action="pause">Pause</button>
+        <button data-tp-action="speed">Speed: 1×</button>
+        <span class="tp-time" data-tp="time">0 ms</span>
+    </div>
+</div>
+
+<style>
+    .tp {
+        margin-block: 1rem 1.5rem;
+        border: 1px solid var(--sl-color-gray-5);
+        border-radius: 0.5rem;
+        overflow: hidden;
+    }
+    .tp-stage {
+        height: 200px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(circle at 50% 30%, #1d2233, #0f121b);
+    }
+    .tp-card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.6rem;
+    }
+    .tp-top {
+        position: relative;
+        width: 120px;
+        height: 64px;
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+    }
+    .tp-icon {
+        font-size: 2.6rem;
+        line-height: 1;
+        color: #ffe58a;
+        /* Hidden until icon-pop plays: the clip doesn't show anything before it starts. */
+        opacity: 0;
+    }
+    .tp-sparks {
+        position: absolute;
+        inset: 0;
+    }
+    .tp-spark {
+        position: absolute;
+        bottom: 34px;
+        left: calc(50% - 3px + (var(--i) - 2) * 24px);
+        width: 6px;
+        height: 6px;
+        background: #fff4c2;
+        box-shadow: 0 0 6px #ffe58a;
+        clip-path: circle(50%);
+        opacity: 0;
+    }
+    .tp-bar {
+        width: 180px;
+        height: 10px;
+        background: #22293d;
+        border: 1px solid #3b4566;
+    }
+    .tp-fill {
+        height: 100%;
+        background: linear-gradient(90deg, #3b6cf0, #7aa2ff);
+        transform-origin: left center;
+        transform: scaleX(0);
+    }
+    .tp-label {
+        color: #b9bfd3;
+        font-size: 0.8rem;
+        letter-spacing: 0.15em;
+        text-transform: uppercase;
+    }
+    .tp-chart {
+        display: grid;
+        grid-template-columns: 11rem 1fr;
+        gap: 0 0.75rem;
+        padding: 0.8rem 1.2rem 0.4rem 0.8rem;
+        background: var(--sl-color-gray-6);
+        border-top: 1px solid var(--sl-color-gray-5);
+    }
+    .tp-name,
+    .tp-lane {
+        height: 36px;
+    }
+    .tp-name {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        line-height: 1.25;
+    }
+    .tp-target {
+        font-family: var(--sl-font-mono);
+        font-size: var(--sl-text-sm);
+        color: var(--sl-color-white);
+    }
+    .tp-note {
+        font-family: var(--sl-font-mono);
+        font-size: 0.7rem;
+        color: var(--sl-color-gray-3);
+    }
+    .tp-axis-name {
+        height: 22px;
+        font-size: 0.7rem;
+        color: var(--sl-color-gray-3);
+    }
+    .tp-lanes {
+        position: relative;
+        cursor: ew-resize;
+        touch-action: none;
+        user-select: none;
+    }
+    .tp-lane {
+        position: relative;
+        border-bottom: 1px dashed var(--sl-color-gray-5);
+    }
+    .tp-clip {
+        position: absolute;
+        top: 6px;
+        height: 24px;
+        display: flex;
+        align-items: center;
+        padding-inline: 0.4rem;
+        overflow: hidden;
+        white-space: nowrap;
+        font-family: var(--sl-font-mono);
+        font-size: 0.7rem;
+        color: var(--sl-color-white);
+        background: color-mix(in srgb, var(--sl-color-accent) 25%, transparent);
+        border: 1px solid var(--sl-color-accent);
+        transition: background 0.1s;
+    }
+    .tp-clip-thin {
+        height: 5px;
+        padding: 0;
+    }
+    .tp-clip.on {
+        background: var(--sl-color-accent);
+        color: var(--sl-color-black);
+    }
+    .tp-stagger-label {
+        position: absolute;
+        top: 10px;
+        font-family: var(--sl-font-mono);
+        font-size: 0.7rem;
+        color: var(--sl-color-white);
+    }
+    .tp-axis {
+        position: relative;
+        height: 22px;
+    }
+    .tp-axis span {
+        position: absolute;
+        top: 4px;
+        transform: translateX(-50%);
+        font-family: var(--sl-font-mono);
+        font-size: 0.65rem;
+        color: var(--sl-color-gray-3);
+    }
+    .tp-playhead {
+        position: absolute;
+        top: 0;
+        bottom: 18px;
+        left: 0;
+        width: 2px;
+        margin-left: -1px;
+        background: #ff6b6b;
+        pointer-events: none;
+    }
+    .tp-controls {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.6rem 0.8rem;
+        background: var(--sl-color-gray-6);
+        border-top: 1px solid var(--sl-color-gray-5);
+    }
+    .tp-controls button {
+        padding: 0.2rem 0.7rem;
+        border: 1px solid var(--sl-color-gray-4);
+        background: var(--sl-color-black);
+        color: var(--sl-color-white);
+        font: inherit;
+        font-size: var(--sl-text-sm);
+        cursor: pointer;
+    }
+    .tp-controls button:hover {
+        border-color: var(--sl-color-accent);
+    }
+    .tp-time {
+        margin-inline-start: auto;
+        font-family: var(--sl-font-mono);
+        font-size: var(--sl-text-xs);
+        color: var(--sl-color-gray-2);
+    }
+</style>
+
+<script>
+    import { createMotion, defineLibrary } from '@gameface-motion';
+
+    // The library and the timeline from the example on the Timelines page.
+    const library = defineLibrary({
+        'fill-up': { duration: 700, ease: 'inOutQuad', tracks: { scaleX: [0, 1] } },
+        'icon-pop': { duration: 400, tracks: { scale: [0, 1], opacity: [0, 1] } },
+        'sparks-burst': { duration: 400, ease: 'outQuad', tracks: { y: ['0px', '-28px'], opacity: [0, 1, 0] } },
+    });
+
+    for (const preview of document.querySelectorAll<HTMLElement>('.tp')) {
+        const part = (name: string) => preview.querySelector<HTMLElement>(`[data-tp="${name}"]`)!;
+        const badge = part('badge');
+        const icon = part('icon');
+        const sparks = part('sparks');
+        const lanes = part('lanes');
+        const playhead = part('playhead');
+        const time = part('time');
+        const clips = Array.from(preview.querySelectorAll<HTMLElement>('.tp-clip'));
+        const axis = Number(preview.dataset.tpAxis);
+
+        const motion = createMotion({ root: preview, library });
+        const reward = motion
+            .createTimeline()
+            .add(() => badge, 'fill-up')
+            .add(() => icon, 'icon-pop', { ease: 'outBack(1.7)' })
+            .add(() => sparks, 'sparks-burst', { at: '-=100', stagger: 40 });
+        const total = reward.duration;
+
+        // The playhead's clock, kept in step with the timeline.
+        let t = 0;
+        let running = false;
+        let started = false;
+        let last = 0;
+        let speed = 1;
+
+        function draw() {
+            playhead.style.left = `${(t / axis) * 100}%`;
+            time.textContent = `${Math.round(t)} ms / ${total} ms`;
+            for (const clip of clips) {
+                clip.classList.toggle('on', t >= Number(clip.dataset.start) && t <= Number(clip.dataset.end));
+            }
+        }
+
+        function frame(now: number) {
+            if (!running) return;
+            t = Math.min(t + (now - last) * speed, total);
+            last = now;
+            if (t >= total) running = false;
+            draw();
+            if (running) requestAnimationFrame(frame);
+        }
+
+        function play() {
+            if (running) return;
+            // play() continues after pause(); otherwise it starts over.
+            if (!(started && t < total)) t = 0;
+            started = true;
+            running = true;
+            last = performance.now();
+            reward.play().then((finished) => {
+                if (!finished) return;
+                started = false;
+                running = false;
+                t = total;
+                draw();
+            });
+            requestAnimationFrame(frame);
+        }
+
+        function pause() {
+            if (!running) return;
+            reward.pause();
+            running = false;
+        }
+
+        function scrubTo(clientX: number) {
+            pause();
+            const box = lanes.getBoundingClientRect();
+            t = Math.min(Math.max(((clientX - box.left) / box.width) * axis, 0), total);
+            reward.seek(t);
+            draw();
+        }
+
+        preview.querySelector('[data-tp-action="play"]')!.addEventListener('click', play);
+        preview.querySelector('[data-tp-action="pause"]')!.addEventListener('click', pause);
+        preview.querySelector('[data-tp-action="speed"]')!.addEventListener('click', (event) => {
+            speed = speed === 1 ? 0.25 : 1;
+            reward.speed = speed;
+            (event.currentTarget as HTMLElement).textContent = `Speed: ${speed}×`;
+        });
+        lanes.addEventListener('pointerdown', (event) => {
+            lanes.setPointerCapture(event.pointerId);
+            scrubTo(event.clientX);
+        });
+        lanes.addEventListener('pointermove', (event) => {
+            if (lanes.hasPointerCapture(event.pointerId)) scrubTo(event.clientX);
+        });
+
+        draw();
+    }
+</script>
