@@ -38,7 +38,7 @@ Feature: Components record their release, and edits are visible
       When "gameface-cli add Dropdown" is run in a terminal
       Then it asks "Dropdown is installed at v1.0.0 and has local edits. Update to v1.1.0 and overwrite them?" with No as the default
 
-    Scenario Outline: --yes overwrites edits and says so
+    Scenario Outline: --yes and --hard overwrite edits and say so
       Given Dropdown is installed from an older release, and a Dropdown file and a Scroll file were edited
       When "<command>" is run
       Then the output shows "Overwrote local edits in Dropdown, Scroll."
@@ -48,6 +48,7 @@ Feature: Components record their release, and edits are visible
         | command                         |
         | gameface-cli update --yes       |
         | gameface-cli add Dropdown --yes |
+        | gameface-cli update --hard      |
 
     Scenario: update --json marks the components whose edits it overwrote
       Given Dropdown is installed from an older release, and a Dropdown file was edited
@@ -80,6 +81,11 @@ Feature: Components record their release, and edits are visible
       Then Dropdown's row ends with "· edited"
       And Scroll's row ends with "· edits can't be checked"
 
+    Scenario: status suggests track for components recorded without their release
+      Given Scroll is recorded as plain "1.0.3" and Button as plain "0.0.0"
+      When "gameface-cli status" is run
+      Then the output says "1 component was recorded without its release" and suggests "gameface-cli track"
+
   Rule: track records each component at the release its files match
 
     Scenario Outline: track records an unrecorded component by the release it matches
@@ -92,6 +98,11 @@ Feature: Components record their release, and edits are visible
         | match the latest release               | its latest version and the latest release      |
         | match an older release, not the latest | that release's Scroll version and that release |
         | match no release                       | plain "0.0.0", with no release                 |
+
+    Scenario: track records a plain-version entry again, at the release its files match
+      Given Scroll is recorded as plain "1.0.2" and its files match an older release
+      When "gameface-cli track --json" is run
+      Then package.json records Scroll as that release's Scroll version and that release
 
     @manual
     Scenario: track's "Record and update now" overwrites without asking again

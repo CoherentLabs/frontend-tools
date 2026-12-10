@@ -81,26 +81,29 @@ With no arguments it sweeps everything tracked in your `package.json`, updates w
 The command updates files related just to Gameface UI components in your project. Your own code, your views, and your config files (`tsconfig.json`, `vite.config`, `package.json` scripts) are never touched. Library changes that need a config edit are called out in the changelog and applied by hand.
 
 Only files whose contents differ from the published version are written. A component that is out of date by a single file produces a single-file diff rather than a rewrite of the whole component and everything it depends on, so what you review afterwards is what actually changed.
+`
+If an update would overwrite your local edits, `update` asks first: one list of those components, none picked, and the ones you leave unpicked are skipped. A component whose edits can't be checked (recorded by an older CLI) is listed too. With `--yes` or `--json` it overwrites without asking and says which components it overwrote.
 
 ### `track`
 
-Registers Gameface UI components that are already in your project but were never recorded under `gameface-ui-components`. Without this, `status` and `update` cannot see them.
+Registers Gameface UI components that are already in your project but were never recorded under `gameface-ui-components`, and records the release of components an older CLI recorded without one. Without this, `status` and `update` cannot see them, or can't tell whether they were edited.
 
 ```bash
 npx gameface-cli track
 ```
 
-It compares every file in your project against the registry and sorts each component into one of three outcomes:
+It compares each component's files against every Gameface UI release and sorts it into one of four outcomes:
 
 | Result | What it means | What gets recorded |
 | --- | --- | --- |
-| Up to date | Every file matches the published version | its real version |
-| Behind | One or more files are missing or different | `0.0.0`, so `update` picks it up |
+| Up to date | Every file matches the latest release | its version and the latest release |
+| Behind | Every file matches an older release | that release's version and that release |
+| Edited | Its files match no release | `0.0.0`, so `update` picks it up |
 | Not installed | None of its files are present | nothing |
 
-Anything recorded as `0.0.0` counts as out of date, so the next `update` restores it to the published version.
+Anything recorded as `0.0.0` counts as edited, so the next `update` asks before restoring it to the published version.
 
-**`track` never writes component files.** It only adds entries to `package.json`, and it never modifies or removes entries that are already there - so it is safe to re-run, and doubles as a repair after a bad merge drops keys from your `package.json`. When it finishes you can either record the versions and stop, or record and run the update immediately.
+**`track` never writes component files.** It only writes `package.json`, and it never changes or removes entries that already record a release - so it is safe to re-run, and doubles as a repair after a bad merge drops keys from your `package.json`. When it finishes you can either record the versions and stop, or record and run the update immediately.
 
 :::note[When you need it]
 Projects scaffolded by a recent `create-gameface-app` already have their components recorded. You need `track` if your project predates the CLI (Gameface UI v3.1.0 or earlier), if you copied components in by hand, or if the version recording failed while scaffolding.
@@ -119,17 +122,19 @@ npx gameface-cli status
 │
 ◇  Gameface UI v3.2.0
 │
-├  Installed Components ────────────╮
-│                                   │
-│  Dropdown    v1.0.0 → v1.1.0      │
-│  TextSlider  v1.1.0 (up to date)  │
-│                                   │
-├───────────────────────────────────╯
+├  Installed Components ─────────────────╮
+│                                        │
+│  Dropdown    v1.0.0 → v1.1.0 · edited  │
+│  TextSlider  v1.1.0 (up to date)       │
+│                                        │
+├────────────────────────────────────────╯
 │
 ●  12 more components available in the library.
 │
 └  1 out of 2 outdated · run `gameface-cli update` to upgrade
 ```
+
+`· edited` marks a component whose files differ from the release it was installed from. `· edits can't be checked` marks one recorded by an older CLI, without its release; run [`track`](#track) to record it.
 
 ## Options
 
@@ -185,7 +190,7 @@ npx gameface-cli update Dropdown --json
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `installed` | `{ id, name, version, action }[]` | Components recorded in `package.json`, dependencies included. `action` is `add` or `update`. |
+| `installed` | `{ id, name, version, action, editsOverwritten? }[]` | Components recorded in `package.json`, dependencies included. `action` is `add` or `update`. `editsOverwritten: true` when the run overwrote local edits in it. |
 | `skipped` | `{ name, reason }[]` | Components left alone. `reason` is `up-to-date`. |
 | `failed` | `{ name, reason }[]` | Names not found in the library. `reason` is `unknown`. Exit code is `1`, but `ok` stays `true`. |
 | `files` | `{ path, hash }[]` | Files written, with their registry hash. |
@@ -218,7 +223,7 @@ npx gameface-cli status --json
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `components` | `{ id, name, installed, latest }[]` | Installed components with their recorded and latest versions. |
+| `components` | `{ id, name, installed, latest, release, edited }[]` | Installed components with their recorded and latest versions. `release` is the release it was installed from, `null` if not recorded. `edited` is `true`, `false`, or `null` when that can't be checked. |
 | `available` | `string[]` | Components not installed yet. |
 
 ```json
@@ -226,7 +231,7 @@ npx gameface-cli status --json
   "ok": true,
   "command": "status",
   "release": "3.2.0",
-  "components": [{ "id": "Basic/Dropdown", "name": "Dropdown", "installed": "1.0.0", "latest": "1.1.0" }],
+  "components": [{ "id": "Basic/Dropdown", "name": "Dropdown", "installed": "1.0.0", "latest": "1.1.0", "release": "3.1.0", "edited": true }],
   "available": ["Checkbox", "Slider"]
 }
 ```
@@ -241,15 +246,15 @@ npx gameface-cli track --json
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `recorded` | `{ id, name, version, matches }[]` | Components recorded this run. `matches: false` means the files differ from the registry; `version` is then `0.0.0`. |
-| `alreadyTracked` | `number` | Components already recorded. |
+| `recorded` | `{ id, name, version, release, matches }[]` | Components recorded this run, at the newest release their files match. `matches: false` means they match no release; `version` is then `0.0.0` and `release` is `null`. |
+| `alreadyTracked` | `number` | Components already recorded with a release. |
 
 ```json
 {
   "ok": true,
   "command": "track",
   "release": "3.2.0",
-  "recorded": [{ "id": "Basic/Icon", "name": "Icon", "version": "1.0.0", "matches": true }],
+  "recorded": [{ "id": "Basic/Image", "name": "Image", "version": "1.0.0", "release": "3.2.0", "matches": true }],
   "alreadyTracked": 0
 }
 ```
@@ -288,7 +293,7 @@ npx gameface-cli add Keybinds --no-install
 
 ## What it changes in your project
 
-Two things, and nothing else.
+Two things:
 
 **Component files** are written under `src/`, at the same paths they have in the library.
 
@@ -296,12 +301,12 @@ Two things, and nothing else.
 
 ```json
 "gameface-ui-components": {
-  "Dropdown": "1.0.0",
-  "TextSlider": "1.1.0"
+  "Dropdown": { "version": "1.0.0", "release": "3.1.0" },
+  "TextSlider": { "version": "1.1.0", "release": "3.2.0" }
 }
 ```
 
-`status` and `update` compare these versions against the ones the library publishes. Anything that differs is out of date.
+`status` and `update` compare these versions against the ones the library publishes. Anything that differs is out of date. The release a component came from is how the CLI tells whether you edited it. Entries an older CLI wrote as a plain version still work, but their edits can't be checked until [`track`](#track) records their release.
 
 <Aside type="caution" title="Don't edit the gameface-ui-components property by hand">
 This entry is the CLI's only record of what you have installed, and it is trusted as-is. Editing it by hand makes every command report the wrong thing: lower a version and `update` will reinstall a component you already have, raise one and it will skip a component that is genuinely out of date, remove an entry and the component stops being tracked at all.

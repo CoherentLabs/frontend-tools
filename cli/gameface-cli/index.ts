@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { cancel, confirm, isCancel, spinner, note, outro, log, intro, select } from '@clack/prompts';
+import { cancel, confirm, isCancel, spinner, note, outro, log, intro, select, multiselect } from '@clack/prompts';
 import detectIndent from 'detect-indent';
 import fs from 'node:fs'
 import path from 'node:path'
@@ -18,6 +18,8 @@ import {
   missingSetupSteps,
   plural,
   matchesHash,
+  recordOf,
+  closureOf,
 } from './helpers.js';
 import {
   COMMANDS,
@@ -40,10 +42,14 @@ import {
 const execAsync = promisify(exec)
 const REPO = 'CoherentLabs/Gameface-UI';
 const ORIGIN_OVERRIDE = process.env.GAMEFACE_REGISTRY_URL;
-// `releases/latest` always resolves to the newest published release
-const REGISTRY_URL = ORIGIN_OVERRIDE
-  ? `${ORIGIN_OVERRIDE}/registry.json`
-  : `https://github.com/${REPO}/releases/latest/download/registry.json`;
+/** The registry of a release, or of the newest one when no release is given. */
+function registryUrl(release?: string): string {
+  if (ORIGIN_OVERRIDE) return release ? `${ORIGIN_OVERRIDE}/${release}/registry.json` : `${ORIGIN_OVERRIDE}/registry.json`;
+  return release
+    ? `https://github.com/${REPO}/releases/download/v${release}/registry.json`
+    // `releases/latest` always resolves to the newest published release
+    : `https://github.com/${REPO}/releases/latest/download/registry.json`;
+}
 // Files come from the tag the registry names, so a run is one consistent snapshot
 function filesBaseUrl(registry: Registry): string {
   const ref = registry.tag ?? `v${registry.version}`;
@@ -75,17 +81,32 @@ function reportJsonError(code: ErrorCode, message: string) {
   if (JSON_MODE) printJson({ ok: false, error: { code, message } });
 }
 
-async function fetchRegistry(): Promise<Registry> {
+async function fetchRegistry(release?: string): Promise<Registry> {
+  const res = await fetch(registryUrl(release));
+  if (!res.ok) throw new Error(`${release ? `v${release}: ` : ''}${res.status} ${res.statusText}`);
+  return await res.json() as Registry;
+}
+
+/**
+ * Fetches the latest registry, plus the registry of every other release
+ * package.json records, so edits can be checked against what each release shipped.
+ */
+async function fetchRegistries(installedComponents: PackageJsonInfo['installedComponents']) {
   const spin = ui.spinner();
   spin.start('Fetching component registry...');
 
   try {
-    const res = await fetch(REGISTRY_URL);
-    if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+    const registry = await fetchRegistry();
+    const releases = new Map([[registry.version, registry]]);
+    const recorded = new Set(Object.values(installedComponents).map(e => recordOf(e).release));
 
-    const registry = await res.json() as Registry;
+    await Promise.all([...recorded].map(async release => {
+      if (release === null || releases.has(release)) return;
+      releases.set(release, await fetchRegistry(release));
+    }));
+
     spin.stop(`Gameface UI v${registry.version}`);
-    return registry;
+    return { registry, releases };
   } catch (err: any) {
     spin.stop();
     throw new Error(
@@ -176,6 +197,47 @@ function validateInput(command: string, names: string[]): Command | null {
   return cmd;
 }
 
+/**
+ * Whether an installed component's own files differ from what its recorded
+ * release shipped. A deleted file counts as an edit. null when that can't be
+ * checked: a plain-version entry has no release to compare with.
+ */
+function isEdited(ctx: Context, name: string): boolean | null {
+  const { releases, pkg: { installedComponents, pkgPath } } = ctx;
+  const installedName = findInstalledComponent(installedComponents, name);
+  if (!installedName) return false;
+
+  const { version, release } = recordOf(installedComponents[installedName]);
+  // `track` records a component whose files matched no release as plain 0.0.0
+  if (release === null) return version === '0.0.0' ? true : null;
+
+  const entries = releases.get(release)!.entries;
+  const id = findComponentId(installedName, entries);
+  if (!id) return null;
+
+  return !allFilesMatch(path.dirname(pkgPath), entries[id].files);
+}
+
+/**
+ * The edits writing `rootId` would overwrite: the ids of edited components in
+ * its closure, and whether any of them can't be checked.
+ */
+function editsOf(ctx: Context, rootId: string): { edited: string[]; unchecked: boolean } {
+  const edited: string[] = [];
+  let unchecked = false;
+
+  for (const id of closureOf(ctx.entries, [rootId])) {
+    const entry = ctx.entries[id];
+    if (entry.kind === 'lib') continue;
+
+    const state = isEdited(ctx, entry.name);
+    if (state === null) unchecked = true;
+    else if (state) edited.push(id);
+  }
+
+  return { edited, unchecked };
+}
+
 async function decideAdd(ctx: Context, name: string): Promise<Decision> {
   const { entries, pkg: { installedComponents } } = ctx;
 
@@ -192,7 +254,7 @@ async function decideAdd(ctx: Context, name: string): Promise<Decision> {
   if (!installedName) return { status: 'install', name, id, action: 'add' };
 
   // Already installed? Compare versions
-  const currVer = installedComponents[installedName];
+  const currVer = recordOf(installedComponents[installedName]).version;
   const remoteVer = versionOf(entries[id]);
 
   if (remoteVer && compareVersions(currVer, remoteVer) === 0) {
@@ -201,8 +263,13 @@ async function decideAdd(ctx: Context, name: string): Promise<Decision> {
   }
 
   if (!ctx.yes) {
+    const hasEdits = editsOf(ctx, id).edited.length > 0;
     const shouldUpdate = await confirm({
-      message: `${name} is installed at v${currVer}. Update to v${remoteVer}?`,
+      message: hasEdits
+        ? `${name} is installed at v${currVer} and has local edits. Update to v${remoteVer} and overwrite them?`
+        : `${name} is installed at v${currVer}. Update to v${remoteVer}?`,
+      // Overwriting edits is never the default
+      initialValue: !hasEdits,
     });
 
     if (isCancel(shouldUpdate) || !shouldUpdate) {
@@ -244,7 +311,7 @@ async function decideUpdate(ctx: Context, name: string): Promise<Decision> {
 
   // Compare versions
   if (!ctx.hard) {
-    const currVer = installedComponents[installedName];
+    const currVer = recordOf(installedComponents[installedName]).version;
     const remoteVer = versionOf(entries[id]);
     const areEqual = !!remoteVer && compareVersions(currVer, remoteVer) === 0;
   
@@ -255,6 +322,59 @@ async function decideUpdate(ctx: Context, name: string): Promise<Decision> {
   }
 
   return { status: 'install', name, id, action: 'update' };
+}
+
+type InstallDecision = Extract<Decision, { status: 'install' }>;
+
+/**
+ * `update` asks once, for every install that would overwrite edits (or edits it
+ * can't check). A target another install's closure brings along has no row of
+ * its own: it goes with that row, since one can't be updated without the other.
+ * Unpicked rows, and targets no kept row brings along, are skipped as declined.
+ */
+async function confirmOverwrites(ctx: Context, decisions: Decision[]): Promise<Decision[]> {
+  // --hard means overwrite, no questions asked
+  if (ctx.yes || ctx.hard) return decisions;
+
+  const installs = decisions.filter((d): d is InstallDecision => d.status === 'install');
+  const closures = new Map(installs.map(d => [d.id, closureOf(ctx.entries, [d.id])]));
+  const bringsAlong = (d: InstallDecision, id: string) => d.id !== id && closures.get(d.id)!.includes(id);
+  const folded = new Set(installs.filter(d => installs.some(o => bringsAlong(o, d.id))).map(d => d.id));
+
+  const rows = installs
+    .filter(d => !folded.has(d.id))
+    .map(d => ({ d, ...editsOf(ctx, d.id) }))
+    .filter(r => r.edited.length > 0 || r.unchecked);
+  if (rows.length === 0) return decisions;
+
+  const label = ({ d, edited }: typeof rows[number]) => {
+    if (edited.length === 0) return `${d.name} (edits can't be checked)`;
+    if (edited.length === 1 && edited[0] === d.id) return `${d.name} (edits)`;
+    return `${d.name} (edits in ${edited.map(id => ctx.entries[id].name).join(', ')})`;
+  };
+
+  const picked = await multiselect({
+    message: 'Updating these overwrites local edits. Pick the ones to update:',
+    options: rows.map(r => ({ value: r.d.id, label: label(r) })),
+    initialValues: [],
+    required: false,
+  });
+  const pickedIds = isCancel(picked) ? [] : picked;
+
+  const declined = new Set(rows.map(r => r.d.id).filter(id => !pickedIds.includes(id)));
+  const kept = installs.filter(d => !folded.has(d.id) && !declined.has(d.id));
+  for (const d of installs) {
+    if (folded.has(d.id) && !kept.some(k => bringsAlong(k, d.id))) declined.add(d.id);
+  }
+
+  if (declined.size > 0) {
+    const names = installs.filter(d => declined.has(d.id)).map(d => d.name);
+    ui.log.warn(`Skipped ${names.join(', ')}.`);
+  }
+
+  return decisions.map(d => d.status === 'install' && declined.has(d.id)
+    ? { status: 'skip', name: d.name, reason: 'declined' }
+    : d);
 }
 
 /** The part of the --json result that resolving produces. */
@@ -272,7 +392,8 @@ function runDiskOperation<T>(op: () => T): T {
   }
 }
 
-async function resolve(ctx: Context, rootIds: string[]): Promise<ResolveResult> {
+/** `edited`: ids of components with local edits, found before anything is written. */
+async function resolve(ctx: Context, rootIds: string[], edited: Set<string>): Promise<ResolveResult> {
   const {
     entries,
     pkg: { installedComponents, packageJson, pkgPath, indent },
@@ -281,8 +402,12 @@ async function resolve(ctx: Context, rootIds: string[]): Promise<ResolveResult> 
     noInstall
   } = ctx;
 
-  const componentsToCopy = new Set<string>();
-  const npmDepsToInstall = new Set<string>();
+  const componentsToCopy = closureOf(entries, rootIds);
+  const npmDepsToInstall = new Set(
+    componentsToCopy
+      .flatMap(id => entries[id].npmDependencies)
+      .filter(npmDep => !Object.hasOwn(packageJson.dependencies ?? {}, npmDep))
+  );
   const root = path.dirname(pkgPath);
   const changedComponents = new Set<string>();
   const installed: InstallResult['installed'] = [];
@@ -291,21 +416,6 @@ async function resolve(ctx: Context, rootIds: string[]): Promise<ResolveResult> 
 
   const spin = ui.spinner();
   spin.start(`Resolving ${rootIds.length} component${plural(rootIds.length)}...`);
-
-  function findDeps(id: string) {
-    if (componentsToCopy.has(id)) return;
-
-    componentsToCopy.add(id);
-    // Resolve npm deps
-    entries[id].npmDependencies.forEach(npmDep => {
-      !Object.hasOwn(packageJson.dependencies ?? {}, npmDep) && npmDepsToInstall.add(npmDep) 
-    });
-
-    // Resolve component deps
-    entries[id].dependsOn.forEach(depId => findDeps(depId));
-  }
-
-  rootIds.forEach(id => findDeps(id));
 
   try {
     const fileBaseUrl = filesBaseUrl(registry);
@@ -320,11 +430,11 @@ async function resolve(ctx: Context, rootIds: string[]): Promise<ResolveResult> 
       if (entry.kind !== 'lib') {
         // Roots always count as installed; a dependency only when it was missing or older
         const recordedName = findInstalledComponent(installedComponents, entry.name);
-        const recordedVer = recordedName && installedComponents[recordedName];
+        const recordedVer = recordedName && recordOf(installedComponents[recordedName]).version;
         if (rootIds.includes(id) || !recordedVer || compareVersions(recordedVer, entry.version) !== 0) {
           installed.push({ id, name: entry.name, version: entry.version, action: recordedVer ? 'update' : 'add' });
         }
-        installedComponents[entry.name] = entry.version;
+        installedComponents[entry.name] = { version: entry.version, release: registry.version };
       }
 
       for (const file of entry.files) {
@@ -384,6 +494,15 @@ async function resolve(ctx: Context, rootIds: string[]): Promise<ResolveResult> 
   for (const id of rootIds) {
     const version = versionOf(entries[id]);
     ui.log.success(`${entries[id].name}${version ? ` (v${version})` : ''}`);
+  }
+
+  // An edited component counts as overwritten only once a file of it was actually written
+  const overwritten = componentsToCopy.filter(id => edited.has(id) && changedComponents.has(id));
+  for (const entry of installed) {
+    if (overwritten.includes(entry.id)) entry.editsOverwritten = true;
+  }
+  if (overwritten.length > 0) {
+    ui.log.warn(`Overwrote local edits in ${overwritten.map(id => entries[id].name).join(', ')}.`);
   }
 
   // Only roots that actually changed count against the total.
@@ -447,12 +566,14 @@ function handleStatus(ctx: Context): Outcome {
   }
 
   let outdatedCount = 0;
+  /** Recorded by an older CLI: no release, so their edits can't be checked until `track` records one. */
+  let withoutRelease = 0;
   const componentStatus = []
   // For alignment
   const nameWidth = Math.max(...localComponents.map(n => n.length));
   
   for (const id of localComponents) {
-    const localVersion = installedComponents[id];
+    const { version: localVersion, release } = recordOf(installedComponents[id]);
     const componentId = findComponentId(id, entries);
 
     const entry = componentId ? entries[componentId] : undefined;
@@ -465,9 +586,14 @@ function handleStatus(ctx: Context): Outcome {
 
     if (!equal) outdatedCount++;
 
+    const edited = isEdited(ctx, componentName);
+    // Plain 0.0.0 is `track`'s "matched no release": running it again changes nothing
+    if (release === null && localVersion !== '0.0.0') withoutRelease++;
+
     const status = equal ? '(up to date)' :`→ v${remoteVersion}`
-    componentStatus.push(`${componentName.padEnd(nameWidth)} v${localVersion} ${status}`)
-    result.components.push({ id: componentId, name: componentName, installed: localVersion, latest: remoteVersion });
+    const editState = edited === null ? ` · edits can't be checked` : edited ? ' · edited' : '';
+    componentStatus.push(`${componentName.padEnd(nameWidth)} v${localVersion} ${status}${editState}`)
+    result.components.push({ id: componentId, name: componentName, installed: localVersion, latest: remoteVersion, release, edited });
   }
 
   ui.note(componentStatus.join('\n'), 'Installed Components');
@@ -482,6 +608,14 @@ function handleStatus(ctx: Context): Outcome {
       (rest > 0 ? `${shown.join(', ')} and ${rest} more` : shown.join(', '))
     );
     ui.log.message(`See what's new at ${CHANGELOG_URL}`);
+  }
+
+  if (withoutRelease > 0) {
+    const one = withoutRelease === 1;
+    ui.log.info(
+      `${withoutRelease} component${plural(withoutRelease)} ${one ? 'was' : 'were'} recorded without ${one ? 'its' : 'their'} release, ` +
+      `so ${one ? 'its' : 'their'} edits can't be checked. Run \`gameface-cli track\` to record ${one ? 'it' : 'them'}.`
+    );
   }
 
   ui.outro(outdatedCount === 0
@@ -502,10 +636,14 @@ async function handleInstall(ctx: Context): Promise<Outcome> {
     ? Object.keys(pkg.installedComponents) // update all
     : names;
 
-  const decisions: Decision[] = [];
+  let decisions: Decision[] = [];
   for (const name of targets) decisions.push(await action(ctx, name));
+  // `add` asked per name already; `update` asks once, for everything at once
+  if (command === 'update') decisions = await confirmOverwrites(ctx, decisions);
 
   const rootIds = decisions.flatMap(d => d.status === 'install' ? [d.id] : []);
+  // Before anything is written, so the edits can still be seen
+  const edited = new Set(rootIds.flatMap(id => editsOf(ctx, id).edited));
   const result: InstallResult = {
     ok: true,
     command: command === 'add' ? 'add' : 'update',
@@ -520,7 +658,7 @@ async function handleInstall(ctx: Context): Promise<Outcome> {
 
   if (rootIds.length > 0) {
     try {
-      Object.assign(result, await resolve(ctx, rootIds));
+      Object.assign(result, await resolve(ctx, rootIds, edited));
     } catch (err: any) {
       const message = err.message ?? String(err);
       ui.log.error(message);
@@ -548,27 +686,83 @@ async function handleInstall(ctx: Context): Promise<Outcome> {
   return { code: failed > 0 || result.npm.failed.length > 0 ? 1 : 0, result };
 }
 
+/**
+ * Every published release that ships a registry, by version. Releases from
+ * before the registry existed have nothing to compare with, so they are left out.
+ */
+async function listReleases(): Promise<string[]> {
+  const url = ORIGIN_OVERRIDE
+    ? `${ORIGIN_OVERRIDE}/releases.json`
+    : `https://api.github.com/repos/${REPO}/releases?per_page=100`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`could not list releases: ${res.status} ${res.statusText}`);
+  if (ORIGIN_OVERRIDE) return await res.json() as string[];
+
+  const releases = await res.json() as { tag_name: string; draft: boolean; assets: { name: string }[] }[];
+  return releases
+    .filter(r => !r.draft && r.assets.some(a => a.name === 'registry.json'))
+    .map(r => r.tag_name.replace(/^v/, ''));
+}
+
+/** Whether every file `files` lists is on disk with the hash given for it. */
+function allFilesMatch(root: string, files: { path: string; hash: string }[]): boolean {
+  return files.every(file => {
+    const localPath = path.join(root, file.path);
+    return fs.existsSync(localPath) && matchesHash(localPath, file.hash);
+  });
+}
+
+/**
+ * The newest release before the latest whose files of `name` all match the
+ * disk. Each release is checked against its own file list, since files come
+ * and go between releases. Registries are fetched only when needed, once.
+ */
+async function findOlderRelease(ctx: Context, name: string, olderReleases: () => Promise<string[]>) {
+  const root = path.dirname(ctx.pkg.pkgPath);
+
+  for (const release of await olderReleases()) {
+    if (!ctx.releases.has(release)) ctx.releases.set(release, await fetchRegistry(release));
+    const { entries } = ctx.releases.get(release)!;
+
+    const id = findComponentId(name, entries);
+    const entry = id ? entries[id] : undefined;
+    if (!entry || entry.kind === 'lib') continue;
+
+    if (allFilesMatch(root, entry.files)) return { version: entry.version, release };
+  }
+  return null;
+}
+
 async function handleTrack(ctx: Context): Promise<Outcome> {
   const {
-    entries, 
+    entries,
+    registry,
     pkg: { installedComponents, packageJson, pkgPath, indent },
     yes,
     verbose
   } = ctx;
   const root = path.dirname(pkgPath);
-  
 
   let needUpdate = [] as string[];
   let upToDate = 0, alreadyTracked = 0;
   const recorded: TrackResult['recorded'] = [];
-  
-  Object.entries(entries).forEach(([id, data]) => {
-    if (data.kind === "lib") return;
 
-    if (findInstalledComponent(installedComponents, data.name)) {
+  // Listed at most once, and only if some component doesn't match the latest release
+  let older: string[] | undefined;
+  const olderReleases = async () => older ??= (await listReleases())
+    .filter(r => r !== registry.version)
+    .sort((a, b) => compareVersions(b, a));
+
+  for (const [id, data] of Object.entries(entries)) {
+    if (data.kind === "lib") continue;
+
+    // A plain version records no release, so it is checked again
+    const recordedName = findInstalledComponent(installedComponents, data.name);
+    if (recordedName && typeof installedComponents[recordedName] !== 'string') {
       alreadyTracked++;
-      return;
+      continue;
     }
+    const key = recordedName ?? data.name;
 
     const all = data.files.length;
 
@@ -588,19 +782,40 @@ async function handleTrack(ctx: Context): Promise<Outcome> {
       if (!matchesHash(localFilePath, file.hash)) info.differ.push(file.path);
     })
 
-    // skip, not installed
+    // skip, not installed: none of the latest release's files are there
     if (info.missing.length === all) {
       if (verbose && data.kind !== 'recipe') {
         ui.log.info(`${data.name} is not installed, skipping.`);
       }
-      return;
+      continue;
     }
 
-    // stale
+    // doesn't match the latest release: maybe an older one
     if (info.missing.length > 0 || info.differ.length > 0) {
+      let match: Awaited<ReturnType<typeof findOlderRelease>>;
+      try {
+        match = await findOlderRelease(ctx, data.name, olderReleases);
+      } catch (err: any) {
+        const message = `Could not fetch older registries (${err.message}).`;
+        ui.log.error(message);
+        ui.outro('Aborted.');
+        reportJsonError('registry-unavailable', message);
+        return { code: 1 };
+      }
+
       needUpdate.push(data.name);
-      installedComponents[data.name] = "0.0.0";
-      recorded.push({ id, name: data.name, version: "0.0.0", matches: false });
+
+      // outdated, not edited
+      if (match) {
+        installedComponents[key] = match;
+        recorded.push({ id, name: data.name, ...match, matches: true });
+        verbose && ui.log.info(`${data.name} matches release v${match.release} (v${match.version})`);
+        continue;
+      }
+
+      // edited: `track`'s plain 0.0.0
+      installedComponents[key] = "0.0.0";
+      recorded.push({ id, name: data.name, version: "0.0.0", release: null, matches: false });
 
       const { missing, differ } = info;
       const summary = [
@@ -616,17 +831,17 @@ async function handleTrack(ctx: Context): Promise<Outcome> {
       }
       ui.log.warn(lines.join('\n'));
 
-      return;
+      continue;
     }
 
     // up to date
-    installedComponents[data.name] = data.version;
-    recorded.push({ id, name: data.name, version: data.version, matches: true });
+    installedComponents[key] = { version: data.version, release: registry.version };
+    recorded.push({ id, name: data.name, version: data.version, release: registry.version, matches: true });
     verbose && ui.log.success(`${data.name} is up to date (v${data.version})`);
     upToDate++;
-  })
+  }
 
-  const result: TrackResult = { ok: true, command: 'track', release: ctx.registry.version, recorded, alreadyTracked };
+  const result: TrackResult = { ok: true, command: 'track', release: registry.version, recorded, alreadyTracked };
   const total = needUpdate.length + upToDate;
   if (total === 0) {
     if (alreadyTracked > 0) {
@@ -657,7 +872,8 @@ async function handleTrack(ctx: Context): Promise<Outcome> {
   }
 
   if (action === 'update') {
-    return handleInstall({ ...ctx, command: 'update', names: needUpdate });
+    // Picking "update now" already agreed to overwrite, so no edit question follows
+    return handleInstall({ ...ctx, command: 'update', names: needUpdate, yes: true });
   }
 
   // Record the component versions to package.json
@@ -708,9 +924,10 @@ async function bootStrap(): Promise<Boot> {
 
   const pkg = getPackageJson();
   let registry: Registry;
+  let releases: Map<string, Registry>;
 
   try {
-    registry = await fetchRegistry();
+    ({ registry, releases } = await fetchRegistries(pkg.installedComponents));
   } catch (err: any) {
     ui.log.error(err.message);
     ui.outro('Aborted.');
@@ -724,6 +941,7 @@ async function bootStrap(): Promise<Boot> {
     pkg,
     registry,
     entries: registry.entries,
+    releases,
     // --json never prompts: it takes the default answer (and `track` records)
     yes: Boolean(values.yes) || JSON_MODE,
     hard: Boolean(values.hard),

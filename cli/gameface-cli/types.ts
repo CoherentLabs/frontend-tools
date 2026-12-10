@@ -1,14 +1,23 @@
+/**
+ * A component as package.json records it. Older CLIs wrote a plain version;
+ * now every write also records the release the files came from.
+ */
+export type RecordedEntry = string | { version: string; release: string };
+
+/** A recorded entry, read: `release` is null for a plain-version entry. */
+export type InstalledRecord = { version: string; release: string | null };
+
 export interface GameFacePackageJson {
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
-  'gameface-ui-components'?: Record<string, string>;
+  'gameface-ui-components'?: Record<string, RecordedEntry>;
   [key: string]: unknown;
 }
 
 export interface PackageJsonInfo {
   pkgPath: string;
   packageJson: GameFacePackageJson;
-  installedComponents: Record<string, string>;
+  installedComponents: Record<string, RecordedEntry>;
   indent: string;
   /** Setup steps the project still needs; empty in a wired-up project. */
   missingSetup: string[];
@@ -60,6 +69,8 @@ export type Context = {
   noInstall: boolean;
   registry: Registry;
   entries: Registry['entries'];
+  /** The registry of every release recorded in package.json, plus the latest, by release. */
+  releases: Map<string, Registry>;
   pkg: PackageJsonInfo;
 };
 
@@ -74,7 +85,7 @@ export type InstallResult = {
   command: 'add' | 'update';
   release: string;
   /** Everything newly recorded in package.json: the roots and any dependency that was missing or older. */
-  installed: { id: string; name: string; version: string; action: 'add' | 'update' }[];
+  installed: { id: string; name: string; version: string; action: 'add' | 'update'; editsOverwritten?: true }[];
   skipped: { name: string; reason: 'up-to-date' | 'declined' }[];
   failed: { name: string; reason: 'unknown' }[];
   /** Files written this run, with the hash the registry gives for them. */
@@ -88,7 +99,8 @@ export type StatusResult = {
   ok: true;
   command: 'status';
   release: string;
-  components: { id: string; name: string; installed: string; latest: string }[];
+  /** `release` is null for a plain-version entry; `edited` is null when that can't be checked. */
+  components: { id: string; name: string; installed: string; latest: string; release: string | null; edited: boolean | null }[];
   /** Every component not installed yet, uncapped. */
   available: string[];
 };
@@ -98,8 +110,11 @@ export type TrackResult = {
   ok: true;
   command: 'track';
   release: string;
-  /** Files that differ from the registry are recorded as 0.0.0 with `matches: false`. */
-  recorded: { id: string; name: string; version: string; matches: boolean }[];
+  /**
+   * Each component at the newest release its files all match. One whose files
+   * match no release is recorded as plain 0.0.0, with `release: null` and `matches: false`.
+   */
+  recorded: { id: string; name: string; version: string; release: string | null; matches: boolean }[];
   alreadyTracked: number;
 };
 
