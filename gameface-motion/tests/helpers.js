@@ -41,7 +41,7 @@ const library = {
             duration: 200, ease: 'linear',
             tracks: { rotate: { absolute: true, keyframes: [{ at: 0, from: 'current' }, { at: 200, to: '0deg' }] } },
         },
-        // The spec's form (F-211): relative: false on the first keyframe.
+        // The keyframe form: relative: false on the first keyframe.
         'straighten-spec': {
             duration: 200, ease: 'linear',
             tracks: { rotate: [{ at: 0, from: 'current', relative: false }, { at: 200, to: '0deg' }] },

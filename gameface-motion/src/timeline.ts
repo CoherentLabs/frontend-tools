@@ -109,6 +109,8 @@ export function createTimelineRunner(name: string, def: TimelineDef | RunnerDef,
     let runs: ClipRun[] = [];
     let total = 0;
     let locked: HTMLElement[] = [];
+    /** Set when a play ended and the clips went under slot animations; the next render restacks them. */
+    let demoted = false;
     let speed = 1;
     let playing = false;
     let finish: ((completed: boolean) => void) | null = null;
@@ -179,7 +181,8 @@ export function createTimelineRunner(name: string, def: TimelineDef | RunnerDef,
      * so the clip that started most recently is on top (`clips` order breaks ties).
      */
     function render(t: number): void {
-        let restack = false;
+        let restack = demoted;
+        demoted = false;
         for (const c of runs) {
             const started = t >= c.start;
             if (started !== c.started) {
@@ -262,9 +265,22 @@ export function createTimelineRunner(name: string, def: TimelineDef | RunnerDef,
         locked = [];
     }
 
+    /**
+     * After a play, the held values stay but go under slot animations, so a show, hide or loop on
+     * the same properties plays again. The next play or seek puts the clips back on top.
+     */
+    function demote(): void {
+        for (const c of runs) {
+            c.channel.order -= runs.length + TIMELINE_ORDER;
+            channelChanged(c.channel);
+        }
+        demoted = true;
+    }
+
     /** Ends a play: unlocks the elements, resolves `play()` and tells `onEnd` listeners. */
     function complete(): void {
         playing = false;
+        demote();
         release();
         settle(true);
         if (name) ctx.emitEnd(name);

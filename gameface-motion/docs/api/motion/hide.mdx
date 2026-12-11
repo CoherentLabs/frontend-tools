@@ -29,7 +29,7 @@ the element has no `hide` slot, it is hidden right away and the promise resolves
 const toast = document.querySelector<HTMLElement>('.toast')!;
 
 await motion.show(toast);
-await wait(3000);
+await new Promise((resolve) => setTimeout(resolve, 3000));
 if (await motion.hide(toast)) {
     toast.remove();          // only when it really finished hiding
     motion.release(toast);
@@ -42,3 +42,5 @@ if (await motion.hide(toast)) {
   starts from what is on screen.
 - `display: none` is set only when the hide ran to its end. If a `show` interrupts it, the element
   stays visible and the hide is reversed.
+- While a timeline plays on the element, its `hide` slot doesn't play: the element is hidden right
+  away and the promise resolves to `true`.

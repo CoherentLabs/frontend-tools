@@ -50,9 +50,11 @@ export function toChannelValue(prop: string, raw: KeyframeValue | NumericValue, 
         num = toDegrees(num, unit);
         unit = 'deg';
     }
-    unit = unit || defaultUnit(prop);
+    // A plain number takes the track's unit, so `[0, '100%']` is in %; the first value with a
+    // unit decides it, and a track with none uses the property's default (px for x / y).
+    if (!unit) return num;
     if (!(prop in channel.units)) channel.units[prop] = unit;
-    else if (channel.units[prop] !== unit && unit !== '') {
+    else if (channel.units[prop] !== unit) {
         warnOnce(`Track "${prop}" mixes units (${channel.units[prop]} and ${unit}); ${channel.units[prop]} is used.`);
     }
     return num;

@@ -16,7 +16,7 @@
     "build:esm": "vite build",
     "build:umd": "node scripts/build-umd.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && node ./tests/index.js --port=54322"
+    "test": "npm run build && node scripts/build-umd.mjs --test && node ./tests/index.js --port=54322"
   },
   "exports": {
     ".": {

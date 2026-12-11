@@ -160,6 +160,16 @@ describe('Authoring in code', () => {
         assert.deepStrictEqual(result, result.map(() => 0), `first write: ${result}`);
     });
 
+    it('Should take the unit from the first keyframe that has one', async () => {
+        const result = await gf.executeScript(async () => {
+            const done = await motion.animate(el('c1'), { x: [0, '50%'] }, { duration: 100, ease: 'linear' });
+            const x = gamefaceMotion.getWriter(el('c1')).current('x');
+            return { done, num: x.num, unit: x.unit };
+        });
+
+        assert.deepStrictEqual(result, { done: true, num: 50, unit: '%' });
+    });
+
     it('Should play slots written in the markup', async () => {
         const result = await gf.executeScript(async () => {
             const shown = await motion.show(el('m1'));

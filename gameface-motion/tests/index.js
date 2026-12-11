@@ -35,8 +35,8 @@ async function main() {
     }
     if (!path.isAbsolute(gamefacePath)) gamefacePath = path.resolve(ROOT_FOLDER, gamefacePath);
 
-    if (!fs.existsSync(path.join(ROOT_FOLDER, 'dist', 'gameface-motion.js'))) {
-        console.error('Missing dist/gameface-motion.js. Run `npm run build` first.');
+    if (!fs.existsSync(path.join(ROOT_FOLDER, 'tests', 'dist', 'gameface-motion.js'))) {
+        console.error('Missing tests/dist/gameface-motion.js. Run `npm test`, which builds it.');
         process.exit(1);
     }
 

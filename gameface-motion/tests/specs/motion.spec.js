@@ -61,7 +61,7 @@ describe('Motion', () => {
             return { display: el('a1').style.display, values: composed('a1'), hideCompleted, showCompleted };
         });
 
-        // MotionShow keeps the child mounted when the hide resolves false.
+        // A caller keeps the element mounted when the hide resolves false.
         assert.strictEqual(result.hideCompleted, false);
         assert.strictEqual(result.showCompleted, true);
         assert.notStrictEqual(result.display, 'none');
@@ -133,6 +133,84 @@ describe('Motion', () => {
         assert.strictEqual(result.opacity, 1);
     });
 
+    it('Should reverse every animation of the hide when the element is shown again', async () => {
+        const result = await gf.executeScript(async () => {
+            motion.destroy();
+            const library = {
+                schemaVersion: 1,
+                animations: {
+                    'fade-in': { duration: 300, ease: 'linear', tracks: { opacity: [{ at: 0, to: 0 }, { at: 300, to: 1 }] } },
+                    'fade-out': { duration: 600, ease: 'linear', tracks: { opacity: [{ at: 0, from: 'current' }, { at: 600, to: 0 }] } },
+                    'drop': { duration: 600, ease: 'linear', tracks: { y: [{ at: 0, to: '0px' }, { at: 600, to: '40px' }] } },
+                },
+            };
+            const data = { schemaVersion: 1, elements: { a1: { show: ['fade-in'], hide: ['fade-out', 'drop'] } } };
+            window.motion = gamefaceMotion.createMotion({ root: container(), data, library });
+            await motion.show(el('a1'));
+            const hiding = motion.hide(el('a1'));
+            await new Promise((resolve) => setTimeout(resolve, 150));
+            const shown = await motion.show(el('a1'));
+            return { hidden: await hiding, shown, values: composed('a1') };
+        });
+
+        assert.strictEqual(result.hidden, false);
+        assert.strictEqual(result.shown, true);
+        assert.strictEqual(result.values.opacity, 1);
+        assert.strictEqual(result.values.y, 0);
+    });
+
+    it('Should come back without a jump after five show and hide switches', async () => {
+        const result = await gf.executeScript(async () => {
+            // Slow animations and waits on the value, so frame times in the Player don't matter.
+            motion.destroy();
+            const library = {
+                schemaVersion: 1,
+                animations: {
+                    'slow-in': { duration: 1500, ease: 'linear', tracks: { opacity: [{ at: 0, to: 0 }, { at: 1500, to: 1 }] } },
+                    'slow-out': { duration: 1500, ease: 'linear', tracks: { opacity: [{ at: 0, from: 'current' }, { at: 1500, to: 0 }] } },
+                },
+            };
+            const data = { schemaVersion: 1, elements: { a1: { show: ['slow-in'], hide: ['slow-out'] } } };
+            window.motion = gamefaceMotion.createMotion({ root: container(), data, library });
+            const opacity = () => composed('a1').opacity;
+            const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+            const until = async (test) => {
+                for (let i = 0; i < 200 && !test(opacity()); i++) await frame();
+            };
+
+            motion.show(el('a1'));
+            await until((o) => o >= 0.8);
+            motion.hide(el('a1'));
+            await until((o) => o <= 0.3);
+            motion.show(el('a1')); // reverses the first hide
+            await until((o) => o >= 0.4);
+            motion.hide(el('a1')); // pauses that reversal
+            await frame();
+            await frame();
+            const low = opacity();
+            motion.show(el('a1')); // reverses the second hide, then plays the paused reversal on
+            await until((o) => o >= low + 0.1);
+            motion.hide(el('a1')); // pauses it again, while that show is still waiting on it
+            await frame();
+            await frame();
+
+            let done = false;
+            const samples = [opacity()];
+            const shown = motion.show(el('a1')).then((completed) => { done = true; return completed; });
+            while (!done) {
+                await frame();
+                samples.push(opacity());
+            }
+            let biggestStep = 0;
+            for (let i = 1; i < samples.length; i++) biggestStep = Math.max(biggestStep, Math.abs(samples[i] - samples[i - 1]));
+            return { shown: await shown, biggestStep, samples, opacity: opacity() };
+        });
+
+        assert.strictEqual(result.shown, true);
+        assert(result.biggestStep < 0.2, `opacity jumped by ${result.biggestStep} in one frame: ${result.samples.join(' ')}`);
+        assert.strictEqual(result.opacity, 1);
+    });
+
     it('Should hide the element after its hide animation', async () => {
         const result = await gf.executeScript(async () => {
             const completed = await motion.hide(el('a1'));
@@ -145,14 +223,14 @@ describe('Motion', () => {
     });
 
     it('Should play a custom trigger', async () => {
-        const ended = await gf.executeScript(async () => {
+        const result = await gf.executeScript(async () => {
             let ended = false;
             motion.onEnd('pop', () => (ended = true));
-            await motion.trigger('onDamage', 'a1');
-            return ended;
+            const completed = await motion.trigger('onDamage', 'a1');
+            return { ended, completed };
         });
 
-        assert.strictEqual(ended, true);
+        assert.deepStrictEqual(result, { ended: true, completed: true });
     });
 
     it('Should tween a state change and clear the inline values at the end', async () => {

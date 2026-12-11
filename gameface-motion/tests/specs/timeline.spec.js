@@ -77,12 +77,12 @@ describe('Timeline', () => {
             const slotRan = motion.trigger('onDamage', 'a1');
             let popEnded = false;
             motion.onEnd('pop', () => (popEnded = true));
-            await slotRan;
+            const completed = await slotRan;
             await playing;
-            return popEnded;
+            return { popEnded, completed };
         });
 
-        assert.strictEqual(result, false);
+        assert.deepStrictEqual(result, { popEnded: false, completed: false });
     });
 
     it('Should stagger the children of the target', async () => {
@@ -254,6 +254,64 @@ describe('Timeline', () => {
         });
 
         assert.deepStrictEqual(result, { hidden: false, shown: true, display: '', x: 40 });
+    });
+
+    it('Should play a hide over the values a finished timeline left', async () => {
+        const result = await gf.executeScript(async () => {
+            await motion.timeline('three-clips').play(); // a1 ends on slide-up's opacity 1, held
+            const hiding = motion.hide(el('a1'));
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            const mid = composed('a1').opacity;
+            const hidden = await hiding;
+            return { mid, hidden, opacity: composed('a1').opacity, display: el('a1').style.display };
+        });
+
+        assert(result.mid < 1 && result.mid > 0, `opacity mid-hide ${result.mid}`);
+        assert.deepStrictEqual([result.hidden, result.opacity, result.display], [true, 0, 'none']);
+    });
+
+    it('Should hide an element right away while a timeline plays on it', async () => {
+        const result = await gf.executeScript(async () => {
+            const playing = motion.timeline('three-clips').play();
+            const withSlot = await motion.hide(el('a1'));      // a1 has a hide slot
+            const withoutSlot = await motion.hide(el('b1'));   // b1 has none
+            const display = [el('a1').style.display, el('b1').style.display];
+            await playing;
+            return { withSlot, withoutSlot, display };
+        });
+
+        assert.deepStrictEqual(result, { withSlot: true, withoutSlot: true, display: ['none', 'none'] });
+    });
+
+    it('Should start the loop again when a timeline that stopped it ends', async () => {
+        const result = await gf.executeScript(async () => {
+            motion.destroy();
+            const library = {
+                schemaVersion: 1,
+                animations: {
+                    'pulse': { duration: 400, ease: 'linear', repeat: 'infinite', tracks: { scale: [{ at: 0, to: 1 }, { at: 200, to: 1.2 }, { at: 400, to: 1 }] } },
+                    'move': { duration: 300, ease: 'linear', tracks: { x: [{ at: 0, to: '0px' }, { at: 300, to: '40px' }] } },
+                },
+            };
+            const data = {
+                schemaVersion: 1,
+                elements: { a1: { loop: ['pulse'] } },
+                timelines: { slide: { tracks: [{ target: 'a1', clips: [{ id: 'k1', animation: 'move', start: 0 }] }] } },
+            };
+            window.motion = gamefaceMotion.createMotion({ root: container(), data, library });
+            await motion.show(el('a1'));
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            await motion.timeline('slide').play();
+            const scales = [];
+            for (let i = 0; i < 4; i++) {
+                await new Promise((resolve) => setTimeout(resolve, 70));
+                scales.push(composed('a1').scale);
+            }
+            return { scales, x: composed('a1').x };
+        });
+
+        assert.strictEqual(result.x, 40);
+        assert(new Set(result.scales).size > 1, `scale after the timeline: ${result.scales}`);
     });
 
     it('Should place clips added in code one after another', async () => {

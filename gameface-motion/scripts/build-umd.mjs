@@ -10,16 +10,16 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const rootDir = realpathSync.native(resolve(__dirname, '..'));
 
 // UMD build for plain <script> pages (tests, the Player). animejs is bundled in.
-const config = (fileName, minify = false, sourcemap = false) => ({
+const config = (fileName, minify = false, sourcemap = false, entry = 'src/gameface-motion.ts', outDir = 'dist') => ({
     configFile: false,
     root: rootDir,
     build: {
-        outDir: 'dist',
+        outDir,
         emptyOutDir: false,
         sourcemap,
         minify,
         lib: {
-            entry: resolve(rootDir, 'src/gameface-motion.ts'),
+            entry: resolve(rootDir, entry),
             name: 'gamefaceMotion',
             formats: ['umd'],
             fileName,
@@ -27,5 +27,11 @@ const config = (fileName, minify = false, sourcemap = false) => ({
     },
 });
 
-await build(config(() => 'gameface-motion.js'));
-await build(config(() => 'gameface-motion.min.js', 'esbuild', true));
+if (process.argv.includes('--test')) {
+    // The tests' bundle also exposes getWriter (see tests/entry.ts). It goes to
+    // tests/dist, which is git-ignored and not published.
+    await build(config(() => 'gameface-motion.js', false, false, 'tests/entry.ts', 'tests/dist'));
+} else {
+    await build(config(() => 'gameface-motion.js'));
+    await build(config(() => 'gameface-motion.min.js', 'esbuild', true));
+}

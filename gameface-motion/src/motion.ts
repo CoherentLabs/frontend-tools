@@ -97,8 +97,10 @@ export function createMotion(options: MotionOptions): Motion {
     const slotTimelines = new Map<HTMLElement, TimelineRunner[]>();
     /** How far (ms) a show had played when a hide cut it short; a show after that hide finishes it. */
     const cutShows = new WeakMap<HTMLElement, number>();
-    /** Reversed hides that a newer hide paused, oldest first. A show reverses them newest first. */
-    const suspended = new WeakMap<HTMLElement, Playback[]>();
+    /** Elements whose loop a timeline stopped when it locked them. */
+    const looping = new WeakSet<HTMLElement>();
+    /** Reversed hides that a newer hide paused, one group per hide, oldest first. A show plays them on newest first. */
+    const suspended = new WeakMap<HTMLElement, Playback[][]>();
     const previews = new Map<HTMLElement, Playback>();
     const endListeners = new Map<string, Set<() => void>>();
 
@@ -314,14 +316,18 @@ export function createMotion(options: MotionOptions): Motion {
         return promise;
     }
 
-    /** Pauses a reversed hide that a newer hide cuts short, keeping its channel under the new one. */
-    function suspend(el: HTMLElement, pb: Playback): void {
-        pb.anim.pause();
-        pb.settle(false);
-        pb.suspended = true;
-        pb.channel.droppable = false;
-        suspended.set(el, (suspended.get(el) ?? []).concat(pb));
+    /** Pauses the reversed hides that a newer hide cuts short, keeping their channels under the new one. */
+    function suspend(el: HTMLElement, pbs: Playback[]): void {
+        for (const pb of pbs) {
+            pb.anim.pause();
+            pb.settle(false);
+            pb.suspended = true;
+            pb.channel.droppable = false;
+        }
+        suspended.set(el, (suspended.get(el) ?? []).concat([pbs]));
     }
+
+    const removeChannel = (pb: Playback): void => Array.from(pb.channel.writers).forEach((w) => w.remove(pb.channel));
 
     /** Plays a suspended reversal on from where it was paused, once the channel above it is gone. */
     function resumeReversal(pb: Playback, kind: PlayKind): Promise<boolean> {
@@ -340,11 +346,11 @@ export function createMotion(options: MotionOptions): Motion {
         const waiting = suspended.get(el);
         if (!waiting) return;
         suspended.delete(el);
-        for (const pb of waiting) {
+        for (const pb of ([] as Playback[]).concat(...waiting)) {
             if (pb.ended) continue;
             pb.anim.cancel();
             end(pb, false);
-            Array.from(pb.channel.writers).forEach((w) => w.remove(pb.channel));
+            removeChannel(pb);
         }
     }
 
@@ -356,35 +362,38 @@ export function createMotion(options: MotionOptions): Motion {
     async function runSlot(el: HTMLElement, slot: SlotName): Promise<boolean> {
         // Shown during its hide timeline, or hidden during its show timeline: that timeline stops.
         if (slot === 'show' || slot === 'create' || slot === 'hide' || slot === 'destroy') stopSlotTimelines(el);
-        if (isLocked(el)) return false;
+        // A timeline owns the element: its slots don't play. A hide still hides it, right away.
+        if (isLocked(el)) return slot === 'hide' || slot === 'destroy';
         const slots = slotsOf(el);
 
         switch (slot) {
             case 'show':
             case 'create': {
-                const hiding = playbacksOf(el).find((pb) => pb.kind === 'hide' || pb.kind === 'destroy');
+                const hiding = playbacksOf(el).filter((pb) => pb.kind === 'hide' || pb.kind === 'destroy');
                 // One change plays one set: create if set, otherwise show, never both.
                 const entries = slot === 'create' && slots?.create?.length ? slots.create : slots?.show;
-                if (!hiding) {
+                if (!hiding.length) {
                     dropSuspended(el);
                     cutShows.delete(el);
                     const shown = entries?.length ? await playOn([el], entries, slot) : true;
                     if (shown) startLoop(el);
                     return shown;
                 }
-                let shown = await reverseInto(hiding, slot);
+                // Every animation of the hide reverses from where it is.
+                let shown = (await Promise.all(hiding.map((pb) => reverseInto(pb, slot)))).every(Boolean);
                 // That hide may have paused earlier reversals: play them on, newest first. Each ends
                 // where the hide it reverses began, which is where the newer one started from.
                 let above = hiding;
                 const waiting = suspended.get(el) ?? [];
                 while (shown && waiting.length) {
-                    const pb = waiting.pop()!;
-                    if (pb.ended) continue;
-                    Array.from(above.channel.writers).forEach((w) => w.remove(above.channel));
-                    shown = await resumeReversal(pb, slot);
-                    above = pb;
+                    const group = waiting.pop()!.filter((pb) => !pb.ended);
+                    if (!group.length) continue;
+                    above.forEach(removeChannel);
+                    shown = (await Promise.all(group.map((pb) => resumeReversal(pb, slot)))).every(Boolean);
+                    above = group;
                 }
-                if (!waiting.length) suspended.delete(el);
+                // A hide during the wait above stores a new list; keep that one.
+                if (!waiting.length && suspended.get(el) === waiting) suspended.delete(el);
                 // The first hide only returns to where it cut the show short: finish the show from there.
                 const cut = cutShows.get(el);
                 if (shown && cut !== undefined) {
@@ -407,7 +416,7 @@ export function createMotion(options: MotionOptions): Motion {
                     cutShows.delete(el);
                 }
                 // A hide being reversed is paused, not frozen, so a later show can reverse it on.
-                reversing.forEach((pb) => suspend(el, pb));
+                if (reversing.length) suspend(el, reversing);
                 stopEl(el, 'loop');
                 stopEl(el, 'show');
                 stopEl(el, 'create');
@@ -461,13 +470,16 @@ export function createMotion(options: MotionOptions): Motion {
         resolve,
         writerFor,
         lock(el) {
+            if (playbacksOf(el, 'loop').length) looping.add(el);
             stopEl(el);
             locks.set(el, (locks.get(el) ?? 0) + 1);
         },
         unlock(el) {
             const count = (locks.get(el) ?? 1) - 1;
-            if (count > 0) locks.set(el, count);
-            else locks.delete(el);
+            if (count > 0) return void locks.set(el, count);
+            locks.delete(el);
+            // A loop the timeline stopped plays again.
+            if (looping.delete(el)) startLoop(el);
         },
         emitEnd,
     };

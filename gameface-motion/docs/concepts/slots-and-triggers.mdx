@@ -171,5 +171,9 @@ if (await motion.hide(dialog)) setDialogOpen(false);
 
 A timeline takes control of the elements it animates for as long as it plays. When it starts, any
 other animations on those elements stop, and their slots don't play until the timeline ends or is
-stopped; a `show`, `hide` or `trigger` on such an element resolves to `false` straight away. This
-keeps a carefully timed sequence from being disturbed halfway through.
+stopped. A `show` or `trigger` on such an element resolves to `false` straight away, and a `hide`
+hides it right away, without its animation, and resolves to `true`. This keeps a carefully timed
+sequence from being disturbed halfway through.
+
+When the timeline ends, the values it left stay on the elements, and their slots play over them
+again. A `loop` the timeline stopped starts again.
