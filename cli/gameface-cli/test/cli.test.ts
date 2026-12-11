@@ -1,11 +1,11 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { registry, DROPDOWN_CLOSURE } from './fixtures.js';
+import { registry, DROPDOWN_CLOSURE_RECORDS, OLD_RELEASE, oldRegistry, fromOldRelease } from './fixtures.js';
 import { CHANGELOG_URL } from '../helpers.js';
 import {
   startFixtureServer, makeProject, removeProject, readInstalled, readRawPackageJson,
-  runCli, UNREACHABLE_URL,
+  runCli, writeFiles, UNREACHABLE_URL,
   type FixtureServer,
 } from './setup.js';
 
@@ -19,6 +19,20 @@ function project(opts?: Parameters<typeof makeProject>[0]) {
   return dir;
 }
 
+/**
+ * A project that installed `versions` from the older release, its files unedited.
+ * Needed by runs without --yes: a plain-version entry would make `update` ask about edits.
+ */
+function projectFromOldRelease(versions: Record<string, string>, extra: Record<string, string> = {}) {
+  const { installed, files } = fromOldRelease(versions);
+  const dir = project({ installed: { ...installed, ...extra } });
+  writeFiles(dir, files);
+  return dir;
+}
+
+/** What the CLI records for a component it wrote from the served registry. */
+const recorded = (version: string) => ({ version, release: registry.version });
+
 const run = (dir: string, ...args: string[]) =>
   runCli(args, { cwd: dir, registryUrl: server.url });
 
@@ -31,7 +45,7 @@ function expectReported(stdout: string, name: string, version: string) {
   expect(stdout).toMatch(new RegExp(`${name}[^\\n]*${version.replace(/\./g, '\\.')}`));
 }
 
-beforeAll(async () => { server = await startFixtureServer(registry); });
+beforeAll(async () => { server = await startFixtureServer(registry, { releases: { [OLD_RELEASE]: oldRegistry } }); });
 afterAll(async () => { await server.close(); });
 
 beforeEach(() => {
@@ -56,7 +70,7 @@ describe('add', () => {
     expect(fs.existsSync(path.join(dir, 'src/components/utils/clamp.ts'))).toBe(true);
 
     // …and the receipt records every entry, deps included
-    expect(readInstalled(dir)).toEqual(DROPDOWN_CLOSURE);
+    expect(readInstalled(dir)).toEqual(DROPDOWN_CLOSURE_RECORDS);
   });
 
   test('installs libs that depend on each other, without recording them', async () => {
@@ -98,7 +112,7 @@ describe('add', () => {
     expect(code).toBe(0);
     // Nothing beyond the registry was refetched, which is what idempotent means
     expect(server.hits.filter(u => u !== '/registry.json')).toHaveLength(0);
-    expect(readInstalled(dir)).toEqual(DROPDOWN_CLOSURE);
+    expect(readInstalled(dir)).toEqual(DROPDOWN_CLOSURE_RECORDS);
   });
 
   test('reports an unknown component and exits 1', async () => {
@@ -137,19 +151,21 @@ describe('add', () => {
 
     expect(code).toBe(0);
     expectReported(stdout, 'Dropdown', '1.1.0');
-    expect(readInstalled(dir)).toMatchObject({ Dropdown: '1.1.0' });
+    expect(readInstalled(dir)).toMatchObject({ Dropdown: recorded('1.1.0') });
   });
 });
 
 describe('update', () => {
   test('no-arg sweep upgrades stale entries and leaves current ones alone', async () => {
-    const dir = project({ installed: { Dropdown: '1.0.0', Scroll: '1.0.3' } });
+    // Scroll was already at its latest version in the older release
+    const dir = projectFromOldRelease({ Dropdown: '1.0.0', Scroll: '1.0.3' });
     const { code, stdout } = await run(dir, 'update');
 
     expect(code).toBe(0);
     expectReported(stdout, 'Dropdown', '1.1.0');
     expect(stdout).toContain('Scroll is already installed and up to date');
-    expect(readInstalled(dir)).toMatchObject({ Dropdown: '1.1.0', Scroll: '1.0.3' });
+    expect(readInstalled(dir)).toMatchObject({ Dropdown: recorded('1.1.0') });
+    expect((readInstalled(dir)!.Scroll as any).version).toBe('1.0.3');
   });
 
   test('reports nothing to do when everything is current', async () => {
@@ -166,7 +182,7 @@ describe('update', () => {
     const { code } = await run(dir, 'update', 'Icon', '--yes');
 
     expect(code).toBe(0);
-    expect(readInstalled(dir)).toMatchObject({ Icon: '1.0.0' });
+    expect(readInstalled(dir)).toMatchObject({ Icon: recorded('1.0.0') });
   });
 
   test('--hard reinstalls a component whose version already matches', async () => {
@@ -214,8 +230,8 @@ describe('recipes', () => {
     await run(dir, 'add', 'HealthBar');
 
     expect(readInstalled(dir)).toEqual({
-      HealthBar: '1.0.0',
-      Scroll: '1.0.3',
+      HealthBar: recorded('1.0.0'),
+      Scroll: recorded('1.0.3'),
     });
   });
 
@@ -238,19 +254,19 @@ describe('recipes', () => {
   });
 
   test('is updated by the no-arg sweep like anything else', async () => {
-    const dir = project({ installed: { HealthBar: '0.9.0' } });
+    const dir = projectFromOldRelease({ HealthBar: '0.9.0' });
     const { code, stdout } = await run(dir, 'update');
 
     expect(code).toBe(0);
     expectReported(stdout, 'HealthBar', '1.0.0');
-    expect(readInstalled(dir)).toMatchObject({ HealthBar: '1.0.0' });
+    expect(readInstalled(dir)).toMatchObject({ HealthBar: recorded('1.0.0') });
   });
 });
 
 describe('libs recorded by an earlier version', () => {
   // 1.1.0 recorded libs too; the registry's libs carry no version now
   test('status and update still run when a lib is recorded in package.json', async () => {
-    const dir = project({ installed: { Dropdown: '1.0.0', BaseComponent: '1.2.0' } });
+    const dir = projectFromOldRelease({ Dropdown: '1.0.0' }, { BaseComponent: '1.2.0' });
 
     const status = await run(dir, 'status');
     expect(status.code).toBe(0);
@@ -258,7 +274,7 @@ describe('libs recorded by an earlier version', () => {
 
     const update = await run(dir, 'update');
     expect(update.code).toBe(0);
-    expect(readInstalled(dir)).toMatchObject({ Dropdown: '1.1.0' });
+    expect(readInstalled(dir)).toMatchObject({ Dropdown: recorded('1.1.0') });
   });
 });
 
@@ -506,7 +522,7 @@ describe('flag parsing', () => {
     const { code } = await run(dir, 'add', 'Dropdown', '-y');
 
     expect(code).toBe(0);
-    expect(readInstalled(dir)).toMatchObject({ Dropdown: '1.1.0' });
+    expect(readInstalled(dir)).toMatchObject({ Dropdown: recorded('1.1.0') });
   });
 });
 
@@ -533,7 +549,7 @@ describe('input validation', () => {
     const { code } = await run(dir, 'ADD', 'Icon');
 
     expect(code).toBe(0);
-    expect(readInstalled(dir)).toMatchObject({ Icon: '1.0.0' });
+    expect(readInstalled(dir)).toMatchObject({ Icon: recorded('1.0.0') });
   });
 
   test('deduplicates a name repeated on the command line', async () => {

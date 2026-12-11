@@ -8,7 +8,7 @@ import * as track from './track-fixtures.js';
 import type { ComponentEntry, Registry } from '../types.js';
 import {
   startFixtureServer, makeProject, removeProject, readInstalled, readRawPackageJson,
-  runCli, UNREACHABLE_URL,
+  runCli, parseJson, UNREACHABLE_URL,
   type FixtureServer,
 } from './setup.js';
 
@@ -31,22 +31,6 @@ const runAt = (registryUrl: string, dir: string, ...args: string[]) =>
 /** Every run closes stdin, so "with no input available" holds for all of them. */
 const run = (dir: string, ...args: string[]) => runAt(server.url, dir, ...args);
 
-/**
- * The whole of stdout must be one JSON object — any clack line, help text or
- * second object around it makes JSON.parse throw.
- */
-function parseJson(stdout: string): any {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(stdout);
-  } catch {
-    throw new Error(`stdout is not a single JSON value:\n${stdout}`);
-  }
-  expect(parsed).toBeTypeOf('object');
-  expect(parsed).not.toBeNull();
-  expect(Array.isArray(parsed)).toBe(false);
-  return parsed;
-}
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
 
@@ -246,7 +230,10 @@ describe('--json', () => {
         expect(json.recorded).toContainEqual(expect.objectContaining({
           id: 'Layout/Scroll', name: 'Scroll', version: '0.0.0', matches: false,
         }));
-        expect(readInstalled(dir)).toEqual({ Icon: track.VERSIONS.Icon, Scroll: '0.0.0' });
+        expect(readInstalled(dir)).toEqual({
+          Icon: { version: track.VERSIONS.Icon, release: track.registry.version },
+          Scroll: '0.0.0',
+        });
       });
     });
   });

@@ -4,7 +4,19 @@ title: Changelog
 
 import { Badge } from '@astrojs/starlight/components'
 
-## 1.2.0 :badge[Latest]{variant="note"}
+## 2.0.0 :badge[Latest]{variant="note"}
+
+<Badge text="Breaking" variant="caution" size="small" /> Components are now recorded in `package.json` with the release they came from, e.g. `"Dropdown": { "version": "1.1.0", "release": "3.2.0" }`. CLI 1.x can't read this format.
+
+<Badge text="Feature" variant="success" size="small" /> `status` marks components you edited, and the `--json` rows carry `release` and `edited`.
+
+<Badge text="Feature" variant="success" size="small" /> `update` asks before overwriting your local edits; with `--yes` or `--json` it overwrites them and says which ones it did.
+
+<Badge text="Feature" variant="success" size="small" /> `track` records each component at the newest release its files match, so an outdated component is no longer mistaken for an edited one.
+
+<Badge text="Fix" variant="danger" size="small" /> `update` no longer fails on a component that was removed from Gameface UI; it skips it, and `status` marks it as deprecated.
+
+## 1.2.0
 
 <Badge text="Feature" variant="success" size="small" /> `--json` prints the result as a single JSON object, for scripts and tools. See [`--json`](/gameface-cli/getting-started/#--json).
 
@@ -20,7 +32,7 @@ import { Badge } from '@astrojs/starlight/components'
 
 ## 1.1.0
 
-<Badge text="Feature" variant="success" size="small" /> `track` records components that are already in a project but were never registered under `gameface-ui-components`, so `status` and `update` can see them. It compares every file against the registry: components that match are recorded at their real version, components whose files differ are recorded as `0.0.0` so `update` picks them up, and components that are not present are left alone. Only `package.json` is written - component files are never touched unless you pick the update option.
+<Badge text="Feature" variant="success" size="small" /> `track` records components that are already in a project but were never registered under `gameface-ui-components`, so `status` and `update` can see them. It compares every file against the latest registry: components that match are recorded at the latest version, components whose files differ are recorded as `0.0.0` so `update` picks them up, and components that are not present are left alone. Only `package.json` is written - component files are never touched unless you pick the update option.
 
 <Badge text="Feature" variant="success" size="small" /> `--hard` reinstalls components even when their recorded version already matches the registry. Use it to restore a component you have edited, or to refresh the shared files a component depends on.
 
