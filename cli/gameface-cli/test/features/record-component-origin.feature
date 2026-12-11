@@ -38,6 +38,12 @@ Feature: Components record their release, and edits are visible
       When "gameface-cli add Dropdown" is run in a terminal
       Then it asks "Dropdown is installed at v1.0.0 and has local edits. Update to v1.1.0 and overwrite them?" with No as the default
 
+    @manual
+    Scenario: add asks before updating a component whose edits can't be checked
+      Given Dropdown is recorded as plain "1.0.0", with no release
+      When "gameface-cli add Dropdown" is run in a terminal
+      Then it asks "Dropdown is installed at v1.0.0, and its edits can't be checked. Update to v1.1.0?" with No as the default
+
     Scenario Outline: --yes and --hard overwrite edits and say so
       Given Dropdown is installed from an older release, and a Dropdown file and a Scroll file were edited
       When "<command>" is run
