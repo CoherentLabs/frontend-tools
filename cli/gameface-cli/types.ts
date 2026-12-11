@@ -51,8 +51,8 @@ export interface Registry {
   entries: Record<string, RegistryEntry>
 }
 
-/** `removed`: recorded in package.json, but no longer in Gameface UI. */
-export type SkipReason = 'up-to-date' | 'declined' | 'removed';
+/** `deprecated`: recorded in package.json, but no longer in Gameface UI. */
+export type SkipReason = 'up-to-date' | 'declined' | 'deprecated';
 
 export type Decision =
   | { status: 'install'; name: string; id: string; action: 'add' | 'update' }
@@ -107,7 +107,7 @@ export type StatusResult = {
   /** Every component not installed yet, uncapped. */
   available: string[];
   /** Components package.json records that are no longer in Gameface UI. */
-  removed: string[];
+  deprecated: string[];
 };
 
 /** What `track` prints with --json. */

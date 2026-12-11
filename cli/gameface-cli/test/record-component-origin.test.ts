@@ -6,7 +6,7 @@ import * as track from './track-fixtures.js';
 import type { Registry } from '../types.js';
 import {
   startFixtureServer, makeProject, removeProject, readInstalled,
-  runCli, writeFiles, servedContents, sha256,
+  runCli, parseJson, writeFiles, servedContents, sha256,
   type FixtureServer, type Recorded,
 } from './setup.js';
 
@@ -64,14 +64,6 @@ const RUN_TIMEOUT = 4000;
 const runAt = (registryUrl: string, dir: string, ...args: string[]) =>
   runCli(args, { cwd: dir, registryUrl, noInput: true, timeout: RUN_TIMEOUT });
 const run = (dir: string, ...args: string[]) => runAt(server.url, dir, ...args);
-
-function parseJson(stdout: string): any {
-  try {
-    return JSON.parse(stdout);
-  } catch {
-    throw new Error(`stdout is not a single JSON value:\n${stdout}`);
-  }
-}
 
 /** The files of `ids` exactly as the latest release ships them. */
 const latestFiles = (ids: string[]) =>
@@ -265,7 +257,7 @@ describe('Components record their release, and edits are visible', () => {
 
       const json = parseJson(stdout);
       expect(code).toBe(0);
-      expect(json.skipped).toContainEqual({ name: 'ImageBase', reason: 'removed' });
+      expect(json.skipped).toContainEqual({ name: 'ImageBase', reason: 'deprecated' });
       expect(json.failed).toEqual([]);
     });
 
@@ -276,7 +268,7 @@ describe('Components record their release, and edits are visible', () => {
       const { stdout: jsonOut } = await run(dir, 'status', '--json');
 
       expect(statusRow(stdout, 'ImageBase')).toMatch(/\(deprecated\)$/);
-      expect(parseJson(jsonOut).removed).toEqual(['ImageBase']);
+      expect(parseJson(jsonOut).deprecated).toEqual(['ImageBase']);
     });
   });
 });

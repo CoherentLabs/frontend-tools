@@ -116,11 +116,11 @@ Feature: Components record their release, and edits are visible
     Scenario: update skips a component removed from Gameface UI
       Given package.json records ImageBase, which the latest release no longer has
       When "gameface-cli update --json" is run
-      Then ImageBase is under "skipped" with reason "removed"
+      Then ImageBase is under "skipped" with reason "deprecated"
       And nothing is under "failed", and the exit code is 0
 
     Scenario: status shows a component removed from Gameface UI
       Given package.json records ImageBase, which the latest release no longer has
       When "gameface-cli status" is run
       Then ImageBase's row ends with "(deprecated)"
-      And with --json, "removed" lists ImageBase
+      And with --json, "deprecated" lists ImageBase
