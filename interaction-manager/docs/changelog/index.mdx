@@ -6,9 +6,9 @@ import { Badge } from '@astrojs/starlight/components'
 
 ## 3.2.0 :badge[Latest]{variant="note"}
 
-<Badge text="Feature" variant="success" size="small" /> The `press` type in [Gamepad](/interaction-manager/features/gamepad/#type) now fires once when the buttons go down instead of when they are let go. To react when the buttons are let go, use the new `release` type. It fires when the last button of the combination is let go, while the old `press` fired on the first released button.
+<Badge text="Feature" variant="success" size="small" /> The `press` type in [Gamepad](/interaction-manager/features/gamepad/#type) now fires once when the buttons go down instead of when they are let go. To react when the buttons are let go, use the new `lift` type. It fires when the last button of the combination is let go, while the old `press` fired on the first released button.
 
-<Badge text="New" variant="note" size="small" /> Added a `release` type in [Gamepad](/interaction-manager/features/gamepad/#type) that fires once when the last button of the combination is let go, or when the gamepad is disabled or disconnected while it is held. Several `press` actions matched at the same time (e.g. `[0]` and `[0, 1]`) now all fire.
+<Badge text="New" variant="note" size="small" /> Added a `lift` type in [Gamepad](/interaction-manager/features/gamepad/#type), named like the Keyboard `lift`, that fires once when the last button of the combination is let go, or when the gamepad is disabled or disconnected while it is held. Several `press` actions matched at the same time (e.g. `[0]` and `[0, 1]`) now all fire.
 
 <Badge text="Fix" variant="caution" size="small" /> [Gamepad](/interaction-manager/features/gamepad/#callback) button callbacks now receive only the buttons of their combination, in the order they were registered, instead of every button held on the gamepad.
 

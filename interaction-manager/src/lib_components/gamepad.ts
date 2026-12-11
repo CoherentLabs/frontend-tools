@@ -8,13 +8,13 @@ import IM, { GamepadFunction } from '../utils/global-object';
 import Actions from './actions';
 
 const AXIS_THRESHOLD = 0.9;
-const ACTION_TYPES = ['press', 'hold', 'release'] as const;
+const ACTION_TYPES = ['press', 'hold', 'lift'] as const;
 
 export type GamepadEventType = typeof ACTION_TYPES[number];
 
 type ButtonGamepadOptions = {
     actions: ButtonInput[],
-    type?: 'hold' | 'press' | 'release',
+    type?: 'hold' | 'press' | 'lift',
     callback: ((buttons: GamepadButton[]) => void) | string
 };
 
@@ -32,8 +32,8 @@ class Gamepad {
     private pollingIntervalRef?: NodeJS.Timeout;
     /** Registrations whose buttons were all held on the last poll */
     private _heldLastPoll = new Set<GamepadFunction>();
-    /** 'release' actions waiting for their last button to be let go, with the buttons to pass to the callback */
-    private _pendingReleases = new Map<GamepadFunction, GamepadButton[]>();
+    /** 'lift' actions waiting for their last button to be let go, with the buttons to pass to the callback */
+    private _pendingLifts = new Map<GamepadFunction, GamepadButton[]>();
 
     constructor() {
         this.sanitizeAction = this.sanitizeAction.bind(this);
@@ -48,7 +48,7 @@ class Gamepad {
             return;
         }
 
-        // Stop first, so a release callback that throws can't leave polling running
+        // Stop first, so a lift callback that throws can't leave polling running
         this.stopPolling();
         this.endHolds();
     }
@@ -66,8 +66,8 @@ class Gamepad {
      *
      * @param {Object} options
      * @param {string[] | number[]} options.actions - Action to trigger the callback. Can be name of button or joystick
-     * @param {'press' | 'hold' | 'release'} options.type - The type of action to trigger the callback. 'press' fires once when the buttons go down,
-     * 'hold' fires on every poll while they are held and 'release' fires once when the last button of the combination is let go.
+     * @param {'press' | 'hold' | 'lift'} options.type - The type of action to trigger the callback. 'press' fires once when the buttons go down,
+     * 'hold' fires on every poll while they are held and 'lift' fires once when the last button of the combination is let go.
      * @param {function | string} options.callback - Function(s) or action(s) to be triggered on the set action
      */
     on(options: ButtonGamepadOptions): void;
@@ -77,7 +77,7 @@ class Gamepad {
         const isAxisAlias = mappings.axisAliases.some(alias => actions.includes(alias));
         const type = options.type && ACTION_TYPES.includes(options.type) ? options.type : 'hold';
 
-        if ((type === 'press' || type === 'release') && isAxisAlias) {
+        if ((type === 'press' || type === 'lift') && isAxisAlias) {
             return console.error(`You can't use an axis action with a '${type}' type!`);
         }
 
@@ -126,11 +126,11 @@ class Gamepad {
     }
 
     /**
-     * Removes an action from the registry and drops any release still waiting for it
+     * Removes an action from the registry and drops any lift still waiting for it
      */
     private removeAction(action: GamepadFunction) {
         IM.removeGamepadFunction(action);
-        this._pendingReleases.delete(action);
+        this._pendingLifts.delete(action);
     }
 
     /**
@@ -157,18 +157,18 @@ class Gamepad {
     }
 
     /**
-     * Fires every pending release and forgets the held buttons, as if all of them were let go
+     * Fires every pending lift and forgets the held buttons, as if all of them were let go
      */
     private endHolds() {
         this._heldLastPoll = new Set();
 
-        // Each release is taken out before it runs, so one that throws doesn't stop the rest. The first error is rethrown at the end
+        // Each lift is taken out before it runs, so one that throws doesn't stop the rest. The first error is rethrown at the end
         let hasError = false;
         let firstError: unknown;
-        this._pendingReleases.forEach((heldButtons, releaseAction) => {
-            this._pendingReleases.delete(releaseAction);
+        this._pendingLifts.forEach((heldButtons, liftAction) => {
+            this._pendingLifts.delete(liftAction);
             try {
-                this.executeCallbacks(releaseAction, heldButtons);
+                this.executeCallbacks(liftAction, heldButtons);
             } catch (error) {
                 if (hasError) return;
                 hasError = true;
@@ -192,15 +192,15 @@ class Gamepad {
         const heldLastPoll = this._heldLastPoll;
         this._heldLastPoll = new Set(gamepadActions);
 
-        // A callback can disable the gamepad mid-poll. Disabling already fired the pending releases, so skip the rest of the poll
-        this._pendingReleases.forEach((heldButtons, releaseAction) => {
+        // A callback can disable the gamepad mid-poll. Disabling already fired the pending lifts, so skip the rest of the poll
+        this._pendingLifts.forEach((heldButtons, liftAction) => {
             if (!this._gamepadEnabled) return;
 
-            const isAnyButtonHeld = releaseAction.actions.some(action => pressedButtonIndexes.includes(action as number));
+            const isAnyButtonHeld = liftAction.actions.some(action => pressedButtonIndexes.includes(action as number));
             if (isAnyButtonHeld) return;
 
-            this._pendingReleases.delete(releaseAction);
-            this.executeCallbacks(releaseAction, heldButtons);
+            this._pendingLifts.delete(liftAction);
+            this.executeCallbacks(liftAction, heldButtons);
         });
 
         gamepadActions.forEach((gamepadAction) => {
@@ -213,8 +213,8 @@ class Gamepad {
                 case 'press':
                     if (!heldLastPoll.has(gamepadAction)) this.executeCallbacks(gamepadAction, actionButtons);
                     break;
-                case 'release':
-                    this._pendingReleases.set(gamepadAction, actionButtons);
+                case 'lift':
+                    this._pendingLifts.set(gamepadAction, actionButtons);
                     break;
                 default:
                     this.executeCallbacks(gamepadAction, actionButtons);

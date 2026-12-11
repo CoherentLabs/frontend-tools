@@ -151,7 +151,7 @@
             // Back to grey once both R1 and L1 are let go
             gamepad.on({
                 actions: ['playstation.r1', 'playstation.l1'],
-                type: 'release',
+                type: 'lift',
                 callback: () => {
                     buttons.forEach((button) => {
                         button.setAttribute('fill', '#A9A8A9');
