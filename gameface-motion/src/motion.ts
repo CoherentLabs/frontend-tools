@@ -24,11 +24,13 @@ interface Playback {
     anim: JSAnimation;
     channel: Channel;
     els: HTMLElement[];
-    /** State tweens clear their inline values at the end so the class rules again (§13.6). */
+    /** State tweens clear their inline values at the end so the class rules again. */
     clearOnEnd: boolean;
     ended: boolean;
     /** Set when a running hide was reversed into a show: its end is not the animation's end. */
     reversed: boolean;
+    /** A reversed hide paused by a newer hide; it plays on once that hide is reversed. */
+    suspended?: boolean;
     /** true when it ran to the end, false when stopped or interrupted. */
     done: Promise<boolean>;
     settle: (completed: boolean) => void;
@@ -50,7 +52,7 @@ const EMPTY_DATA: MotionData = { schemaVersion: 1 };
 const isInline = (entry: unknown): entry is AnimationInput =>
     typeof entry === 'object' && entry !== null && 'tracks' in entry;
 
-/** `[data-gf-id]` / `[data-gf-iid]` inside the root, the root included (§23.1, D-57, D-58). */
+/** `[data-gf-id]` / `[data-gf-iid]` inside the root, the root included. */
 function defaultResolve(id: ElementId, root: HTMLElement): HTMLElement[] {
     const found: HTMLElement[] = [];
     if (ID_ATTRIBUTES.some((attr) => root.getAttribute(attr) === id)) found.push(root);
@@ -72,10 +74,8 @@ function deferred(): { promise: Promise<boolean>; settle: (completed: boolean) =
 }
 
 /**
- * The motion runtime of one screen or component (§23.2), without any framework.
- * GFUI's `createMotion` / `MotionShow` (`@components/Utility/Motion`) call this
- * after mount and `destroy()` on unmount; the editor's view agent calls `seek`
- * and `clearMotion` on it directly (20 View §5.7).
+ * The motion runtime of one screen or component, without any framework.
+ * Create it after the root is mounted and call `destroy()` on unmount.
  */
 export function createMotion(options: MotionOptions): Motion {
     const { library } = options;
@@ -95,6 +95,10 @@ export function createMotion(options: MotionOptions): Motion {
     const built = new Set<TimelineRunner>();
     /** Timelines an element's own slots started, so showing or hiding it again can stop them. */
     const slotTimelines = new Map<HTMLElement, TimelineRunner[]>();
+    /** How far (ms) a show had played when a hide cut it short; a show after that hide finishes it. */
+    const cutShows = new WeakMap<HTMLElement, number>();
+    /** Reversed hides that a newer hide paused, oldest first. A show reverses them newest first. */
+    const suspended = new WeakMap<HTMLElement, Playback[]>();
     const previews = new Map<HTMLElement, Playback>();
     const endListeners = new Map<string, Set<() => void>>();
 
@@ -107,7 +111,7 @@ export function createMotion(options: MotionOptions): Motion {
         return undefined;
     }
 
-    /** The element's slots: from the motion file, with `data-motion-*` attributes on top. */
+    /** The element's slots: from the motion data, with `data-motion-*` attributes on top. */
     function slotsOf(el: HTMLElement): ElementSlots | undefined {
         const fromData = lookup(data.elements, el);
         let fromMarkup: ElementSlots | undefined;
@@ -190,8 +194,8 @@ export function createMotion(options: MotionOptions): Motion {
         return undefined;
     }
 
-    /** Starts one tween set on a group of elements sharing one channel (§14.4). */
-    function start(els: HTMLElement[], name: string, kind: PlayKind, channel: Channel, params: AnimationParams, opts: { clearOnEnd?: boolean; autoplay?: boolean; attached?: boolean; def?: AnimationDef } = {}): Playback {
+    /** Starts one tween set on a group of elements sharing one channel. */
+    function start(els: HTMLElement[], name: string, kind: PlayKind, channel: Channel, params: AnimationParams, opts: { clearOnEnd?: boolean; autoplay?: boolean; attached?: boolean; def?: AnimationDef; at?: number } = {}): Playback {
         const { promise, settle } = deferred();
         const pb: Playback = {
             name, def: opts.def ?? null, kind, channel, els: els.slice(), clearOnEnd: !!opts.clearOnEnd,
@@ -203,6 +207,7 @@ export function createMotion(options: MotionOptions): Motion {
             onRender: () => channelChanged(channel),
             onComplete: () => end(pb, true),
         });
+        if (opts.at) pb.anim.currentTime = opts.at;
         own(channel, () => {
             pb.anim.cancel();
             end(pb, false);
@@ -213,23 +218,23 @@ export function createMotion(options: MotionOptions): Motion {
         return pb;
     }
 
-    function startEntry(els: HTMLElement[], r: ResolvedEntry, kind: PlayKind, autoplay = true): Playback {
+    function startEntry(els: HTMLElement[], r: ResolvedEntry, kind: PlayKind, autoplay = true, at?: number): Playback {
         // Played again on the same group: restart on the same channel (no element changes).
         const again = autoplay && !readsCurrent(r.def) ? replayable(els, r.def, kind) : undefined;
         if (again) {
             again.anim.cancel();
             end(again, false);
             const params = buildAnimation(r.def, r.entry, again.channel, () => ({ num: 0, unit: '' })).params;
-            return start(els, r.name, kind, again.channel, params, { autoplay, attached: true, def: r.def });
+            return start(els, r.name, kind, again.channel, params, { autoplay, attached: true, def: r.def, at });
         }
         const writer = writerFor(els[0]);
         const channel = createChannel();
         const params = buildAnimation(r.def, r.entry, channel, (p, abs) => writer.current(p, abs)).params;
-        return start(els, r.name, kind, channel, params, { autoplay, def: r.def });
+        return start(els, r.name, kind, channel, params, { autoplay, def: r.def, at });
     }
 
     /**
-     * Plays a timeline from a slot or trigger. The slot waits for the whole timeline (§16); a
+     * Plays a timeline from a slot or trigger. The slot waits for the whole timeline; a
      * slot of the same element played later (show during a hide timeline) stops it.
      */
     function playSlotTimeline(els: HTMLElement[], name: string, kind: PlayKind): Promise<boolean> {
@@ -264,9 +269,10 @@ export function createMotion(options: MotionOptions): Motion {
 
     /**
      * Plays entries on elements; entries of one slot play together. Elements in a playing timeline
-     * are skipped (§14.3). Timelines in the entries start after the animations, so they win.
+     * are skipped. Timelines in the entries start after the animations, so they win.
+     * `at` starts the animations that many ms in.
      */
-    function playOn(els: HTMLElement[], entries: PlayEntry | PlayEntry[] | undefined, kind: PlayKind): Promise<boolean> {
+    function playOn(els: HTMLElement[], entries: PlayEntry | PlayEntry[] | undefined, kind: PlayKind, at?: number): Promise<boolean> {
         const free = els.filter((el) => !isLocked(el));
         const timelineNames: string[] = [];
         const resolved = resolveEntries(entries, [], 0, timelineNames);
@@ -276,15 +282,16 @@ export function createMotion(options: MotionOptions): Motion {
         for (const r of resolved) {
             // `from: "current"` differs per element, so those can't share a channel.
             const groups = free.length > 1 && readsCurrent(r.def) ? free.map((el) => [el]) : [free];
-            for (const group of groups) runs.push(startEntry(group, r, kind).done);
+            for (const group of groups) runs.push(startEntry(group, r, kind, true, at).done);
         }
         for (const name of timelineNames) runs.push(playSlotTimeline(free, name, kind));
         return Promise.all(runs).then((results) => results.every(Boolean));
     }
 
-    /** Stops what plays on the element and freezes it where it is. */
+    /** Stops what plays on the element and freezes it where it is. Only a full stop ends suspended playbacks. */
     function stopEl(el: HTMLElement, kind?: PlayKind): void {
         for (const pb of playbacksOf(el, kind)) {
+            if (kind && pb.suspended) continue;
             pb.els = pb.els.filter((e) => e !== el);
             const writer = writerFor(el);
             if (!writer.has(pb.channel)) continue;
@@ -295,7 +302,7 @@ export function createMotion(options: MotionOptions): Motion {
         }
     }
 
-    /** Shown again while hiding: reverse the running hide from its current point (§14.3). */
+    /** Shown again while hiding: reverse the running hide from its current point. */
     function reverseInto(pb: Playback, kind: PlayKind): Promise<boolean> {
         pb.settle(false);
         const { promise, settle } = deferred();
@@ -305,6 +312,40 @@ export function createMotion(options: MotionOptions): Motion {
         pb.reversed = true;
         pb.anim.reverse();
         return promise;
+    }
+
+    /** Pauses a reversed hide that a newer hide cuts short, keeping its channel under the new one. */
+    function suspend(el: HTMLElement, pb: Playback): void {
+        pb.anim.pause();
+        pb.settle(false);
+        pb.suspended = true;
+        pb.channel.droppable = false;
+        suspended.set(el, (suspended.get(el) ?? []).concat(pb));
+    }
+
+    /** Plays a suspended reversal on from where it was paused, once the channel above it is gone. */
+    function resumeReversal(pb: Playback, kind: PlayKind): Promise<boolean> {
+        const { promise, settle } = deferred();
+        pb.done = promise;
+        pb.settle = settle;
+        pb.kind = kind;
+        pb.suspended = false;
+        pb.channel.droppable = true;
+        pb.anim.resume();
+        return promise;
+    }
+
+    /** The element ended up hidden (or shown afresh): the paused reversals are no longer needed. */
+    function dropSuspended(el: HTMLElement): void {
+        const waiting = suspended.get(el);
+        if (!waiting) return;
+        suspended.delete(el);
+        for (const pb of waiting) {
+            if (pb.ended) continue;
+            pb.anim.cancel();
+            end(pb, false);
+            Array.from(pb.channel.writers).forEach((w) => w.remove(pb.channel));
+        }
     }
 
     function startLoop(el: HTMLElement): void {
@@ -322,19 +363,61 @@ export function createMotion(options: MotionOptions): Motion {
             case 'show':
             case 'create': {
                 const hiding = playbacksOf(el).find((pb) => pb.kind === 'hide' || pb.kind === 'destroy');
-                // One change plays one set: create if set, otherwise show, never both (§14.3).
+                // One change plays one set: create if set, otherwise show, never both.
                 const entries = slot === 'create' && slots?.create?.length ? slots.create : slots?.show;
-                const shown = hiding ? await reverseInto(hiding, slot) : entries?.length ? await playOn([el], entries, slot) : true;
+                if (!hiding) {
+                    dropSuspended(el);
+                    cutShows.delete(el);
+                    const shown = entries?.length ? await playOn([el], entries, slot) : true;
+                    if (shown) startLoop(el);
+                    return shown;
+                }
+                let shown = await reverseInto(hiding, slot);
+                // That hide may have paused earlier reversals: play them on, newest first. Each ends
+                // where the hide it reverses began, which is where the newer one started from.
+                let above = hiding;
+                const waiting = suspended.get(el) ?? [];
+                while (shown && waiting.length) {
+                    const pb = waiting.pop()!;
+                    if (pb.ended) continue;
+                    Array.from(above.channel.writers).forEach((w) => w.remove(above.channel));
+                    shown = await resumeReversal(pb, slot);
+                    above = pb;
+                }
+                if (!waiting.length) suspended.delete(el);
+                // The first hide only returns to where it cut the show short: finish the show from there.
+                const cut = cutShows.get(el);
+                if (shown && cut !== undefined) {
+                    cutShows.delete(el);
+                    if (entries?.length) shown = await playOn([el], entries, slot, cut);
+                }
                 if (shown) startLoop(el);
                 return shown;
             }
             case 'hide':
             case 'destroy': {
+                const shows = playbacksOf(el).filter((pb) => (pb.kind === 'show' || pb.kind === 'create') && !pb.suspended);
+                const showing = shows.filter((pb) => !pb.reversed);
+                const reversing = shows.filter((pb) => pb.reversed);
+                if (showing.length) {
+                    // A show still playing is cut short: remember how far it got.
+                    dropSuspended(el);
+                    cutShows.set(el, Math.max(...showing.map((pb) => pb.anim.currentTime)));
+                } else if (!reversing.length && !suspended.has(el)) {
+                    cutShows.delete(el);
+                }
+                // A hide being reversed is paused, not frozen, so a later show can reverse it on.
+                reversing.forEach((pb) => suspend(el, pb));
                 stopEl(el, 'loop');
                 stopEl(el, 'show');
                 stopEl(el, 'create');
                 const entries = slot === 'destroy' && slots?.destroy?.length ? slots.destroy : slots?.hide;
-                return entries?.length ? playOn([el], entries, slot) : true;
+                const hidden = entries?.length ? await playOn([el], entries, slot) : true;
+                if (hidden) {
+                    dropSuspended(el);
+                    cutShows.delete(el);
+                }
+                return hidden;
             }
             default:
                 return playOn([el], slots?.[slot], slot);
@@ -343,7 +426,7 @@ export function createMotion(options: MotionOptions): Motion {
 
     function tweenState(el: HTMLElement, group: string, props: Record<string, Record<string, KeyframeValue>>, from: string, to: string, duration: number, ease: string | undefined): Promise<boolean> {
         const writer = writerFor(el);
-        // A change while a tween runs starts from the current inline values (§13.6).
+        // A change while a tween runs starts from the current inline values.
         const running = playbacksOf(el, 'state').filter((pb) => pb.name === group);
         const channel = createChannel();
         const params: Record<string, unknown> = { composition: 'none' };
@@ -367,7 +450,7 @@ export function createMotion(options: MotionOptions): Motion {
         let timeline = timelines.get(name);
         if (timeline) return timeline;
         const def = data.timelines?.[name];
-        if (!def) throw new Error(`[gameface-motion] Timeline "${name}" is not in this motion file.`);
+        if (!def) throw new Error(`[gameface-motion] Timeline "${name}" is not in this motion data.`);
         timeline = createTimelineRunner(name, def, timelineContext);
         timelines.set(name, timeline);
         return timeline;
@@ -427,7 +510,7 @@ export function createMotion(options: MotionOptions): Motion {
                         target: idOf(track.target),
                         clips: track.clips.map((clip) => {
                             if (typeof clip.animation !== 'string') {
-                                throw new Error(`[gameface-motion] Clip ${clip.id} plays an inline animation; a motion file needs a library name.`);
+                                throw new Error(`[gameface-motion] Clip ${clip.id} plays an inline animation; motion data needs a library name.`);
                             }
                             return { ...clip, animation: clip.animation };
                         }),
@@ -453,12 +536,12 @@ export function createMotion(options: MotionOptions): Motion {
         return builder;
     }
 
-    /** A code timeline's target as a motion file names it. */
+    /** A code timeline's target as motion data names it. */
     function idOf(target: TimelineTarget): string {
         if (typeof target === 'string') return target;
         const el = typeof target === 'function' ? target() : target;
         const id = el && (el.getAttribute('data-gf-id') ?? el.getAttribute('data-gf-iid'));
-        if (!id) throw new Error('[gameface-motion] A timeline target has no data-gf-id; a motion file needs one.');
+        if (!id) throw new Error('[gameface-motion] A timeline target has no data-gf-id; motion data needs one.');
         return id;
     }
 
@@ -556,7 +639,7 @@ export function createMotion(options: MotionOptions): Motion {
             return runSlot(el, 'show');
         },
         async hide(el) {
-            // Hidden only if the hide ran to its end; a show meanwhile reverses it (§14.3).
+            // Hidden only if the hide ran to its end; a show meanwhile reverses it.
             const completed = await runSlot(el, 'hide');
             if (completed) el.style.display = 'none';
             return completed;

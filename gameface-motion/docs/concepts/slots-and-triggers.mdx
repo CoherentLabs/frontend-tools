@@ -154,7 +154,8 @@ or the other way round. The library handles both cases smoothly:
 
 - If an element is shown while its hide animation is playing, the hide animation is **reversed**
   from the point it had reached, so the element comes back without a jump. The promise returned by
-  `hide` resolves to `false`, and the element is not hidden.
+  `hide` resolves to `false`, and the element is not hidden. If that hide had itself cut a show
+  short, the show then finishes from where it stopped, so the element always ends fully shown.
 - If an element is hidden while its show animation is playing, the show animation stops and the
   hide animation starts from where the element is.
 

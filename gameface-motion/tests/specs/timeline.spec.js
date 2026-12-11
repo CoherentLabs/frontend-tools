@@ -1,6 +1,6 @@
 const assert = require('assert');
 
-// Timelines and seek (§16, §23.3, 20 View §5.7, spike S3).
+// Timelines and seek.
 describe('Timeline', () => {
     before(async () => {
         await gf.navigate('http://localhost:54322/tests/');
@@ -275,7 +275,7 @@ describe('Timeline', () => {
         });
     });
 
-    it('Should play a code timeline with an inline animation, which a motion file cannot hold', async () => {
+    it('Should play a code timeline with an inline animation, which motion data cannot hold', async () => {
         const result = await gf.executeScript(async () => {
             const timeline = motion.createTimeline().add(() => el('c1'), { duration: 100, ease: 'linear', tracks: { x: [0, '30px'] } });
             const done = await timeline.play();
@@ -293,7 +293,7 @@ describe('Timeline', () => {
         assert(result.error.indexOf('inline animation') > -1, result.error);
     });
 
-    it('Should show a code timeline the same as the same timeline from the motion file', async () => {
+    it('Should show a code timeline the same as the same timeline from motion data', async () => {
         const result = await gf.executeScript(() => {
             const at = (t) => ({ a1: composed('a1'), b1: composed('b1'), c1: composed('c1') });
             const code = motion.createTimeline()

@@ -1,32 +1,31 @@
 /**
- * Data formats the editor writes and the runtime reads.
- * Coherent Editor spec, 30 Output §14 (D-75): the library is `src/assets/animations.json`,
- * each screen or component has its own `<Name>.motion.json`.
+ * Data formats the runtime reads: a library of named animations, and each screen's or
+ * component's motion data (slots, states, timelines).
  */
 
-/** An element id: the `data-gf-id` (or, for instances, `data-gf-iid`) value in the file. */
+/** An element id: the `data-gf-id` (or, for instances, `data-gf-iid`) value in the markup. */
 export type ElementId = string;
 
 /**
- * Animated property, using the editor's names for transform parts and
- * CSS names for everything else (`background-color`, `filter`…). §14.1
+ * Animated property: short names for transform parts and
+ * CSS names for everything else (`background-color`, `filter`…).
  */
 export type PropName = 'x' | 'y' | 'rotate' | 'scale' | 'scaleX' | 'scaleY' | 'opacity' | (string & {});
 
 /** A value with its unit (`"20px"`, `"2vh"`, `"12deg"`), a plain number, or a colour / filter string. */
 export type KeyframeValue = string | number;
 
-/** One keyframe of a track. §14.1 */
+/** One keyframe of a track. */
 export interface Keyframe {
     /** Time in ms from the start of the animation. */
     at: number;
     to?: KeyframeValue;
-    /** Only on the first keyframe: start from the element's current value (F-211). */
+    /** Only on the first keyframe: start from the element's current value. */
     from?: KeyframeValue | 'current';
-    /** Easing of the segment arriving at this keyframe (F-213). */
+    /** Easing of the segment arriving at this keyframe. */
     ease?: string;
     /**
-     * The spec's per-keyframe switch (F-211). Only the first keyframe's counts: `false` there
+     * Per-keyframe switch. Only the first keyframe's counts: `false` there
      * makes the whole track absolute, like `{ absolute: true }` on the track.
      */
     relative?: boolean;
@@ -43,10 +42,10 @@ export interface TrackObject {
     keyframes: Keyframe[];
 }
 
-/** A track as the editor saves it. */
+/** A track: a keyframe list, or keyframes with options. */
 export type Track = Keyframe[] | TrackObject;
 
-/** One animation in the library. §14.1 */
+/** One animation in the library. */
 export interface AnimationDef {
     duration: number;
     /** anime.js easing name with modifiers: `outQuad`, `inOutBack(1.7)`, `steps(5)`, `cubicBezier(.2, .8, .2, 1)`, `spring({ … })`. */
@@ -74,16 +73,16 @@ export interface AnimationInput {
     tracks: Record<PropName, TrackInput>;
 }
 
-/** `src/assets/animations.json`. §14.1 */
+/** The animation library (`defineLibrary`). */
 export interface Library {
     schemaVersion: 1;
     animations: Record<string, AnimationDef>;
 }
 
-/** hold none / before / after / both (§16). */
+/** Whether a timeline clip holds its first value before it starts, its last value after it ends, both, or neither. */
 export type Hold = 'none' | 'before' | 'after' | 'both';
 
-/** A slot entry with per-use overrides. §14.2 */
+/** A slot entry with per-use overrides. */
 export interface SlotEntryObject {
     animation: string;
     duration?: number;
@@ -93,13 +92,13 @@ export interface SlotEntryObject {
     alternate?: boolean;
 }
 
-/** An animation passed through a component prop (§12.1). */
+/** An animation passed through a component prop. */
 export interface AnimationPropRef {
     prop: string;
 }
 
 /**
- * A timeline played from a slot or a custom trigger (§16). The slot's promise waits for the
+ * A timeline played from a slot or a custom trigger. The slot's promise waits for the
  * whole timeline, so an element hides only when its On hide timeline has ended.
  */
 export interface SlotTimelineRef {
@@ -109,32 +108,32 @@ export interface SlotTimelineRef {
 /** A library name, an entry with overrides, a component animation prop, or a timeline. */
 export type SlotEntry = string | SlotEntryObject | AnimationPropRef | SlotTimelineRef;
 
-/** What `play` takes: a slot entry, or an inline animation (code only; never in a motion file). */
+/** What `play` takes: a slot entry, or an inline animation (code only; never in motion data). */
 export type PlayEntry = SlotEntry | AnimationInput;
 
 export type SlotName = 'show' | 'hide' | 'loop' | 'create' | 'destroy' | 'timeline';
 
-/** Trigger slots of one element. §14.2 */
+/** Trigger slots of one element. */
 export interface ElementSlots {
     show?: SlotEntry[];
     hide?: SlotEntry[];
     loop?: SlotEntry[];
     create?: SlotEntry[];
     destroy?: SlotEntry[];
-    /** Animations this element may use as timeline clips (F-208). */
+    /** Animations this element may use as timeline clips. */
     timeline?: SlotEntry[];
-    /** Custom triggers by name (F-206). */
+    /** Custom triggers by name. */
     custom?: Record<string, SlotEntry[]>;
 }
 
 /**
  * Starting values the wrapper needs, since it can't read a transform it didn't set.
  * Transform parts (`rotate`, `rotateX`, `rotateY`, `scaleX`, `scaleY`) or, only for skew or
- * perspective, `matrix` / `matrix3d`; plus `opacity`. §14.2, F-235
+ * perspective, `matrix` / `matrix3d`; plus `opacity`.
  */
 export type BaseValues = Record<string, KeyframeValue>;
 
-/** A Smart animate state group. §13.6, §14.2 */
+/** A state group: values per state, tweened on `transition`. */
 export interface StateGroupMotion {
     duration: number;
     ease?: string;
@@ -145,7 +144,7 @@ export interface StateGroupMotion {
     onChange?: StateChangeEntry[];
 }
 
-/** On state change (F-209). */
+/** Animations played on a state change. */
 export interface StateChangeEntry {
     from: string;
     to: string;
@@ -153,12 +152,12 @@ export interface StateChangeEntry {
     play: Record<ElementId, SlotEntry[]>;
 }
 
-/** A clip on a timeline track. §16 */
+/** A clip on a timeline track. */
 export interface TimelineClip {
     id: string;
     animation: string;
     start: number;
-    /** Stretches the animation for this clip only (F-214). */
+    /** Stretches the animation for this clip only. */
     duration?: number;
     /**
      * Plays only part of the animation, in the animation's own ms (before `duration` stretches it).
@@ -191,7 +190,7 @@ export interface TimelineDef {
     tracks: TimelineTrack[];
 }
 
-/** `<Name>.motion.json`. §14.2 */
+/** The motion data of one screen or component (`defineMotion`). */
 export interface MotionData {
     schemaVersion: 1;
     outroTimeout?: number;
@@ -201,7 +200,7 @@ export interface MotionData {
     timelines?: Record<string, TimelineDef>;
 }
 
-/** §23.3 */
+/** A playable timeline. */
 export interface Timeline {
     /**
      * Resolves `true` when it ran to its end (or `finish()` skipped there), `false` when it was
@@ -212,7 +211,7 @@ export interface Timeline {
     reverse(): void;
     /** Clears the inline values and resumes the slots on its elements. */
     stop(): void;
-    /** Editor scrubbing. */
+    /** Jumps to `t` ms and pauses there. */
     seek(t: number): void;
     /** Skip to end, `seek(duration)`. */
     finish(): void;
@@ -237,13 +236,13 @@ export interface TimelineAddOptions {
     stagger?: number | { each: number; from: 'first' | 'last' | 'center' | 'random' };
 }
 
-/** A timeline written in code (`motion.createTimeline()`): plays like one from the motion file. */
+/** A timeline written in code (`motion.createTimeline()`): plays like one from motion data. */
 export interface TimelineBuilder extends Timeline {
     /** Adds one clip. Without `at`, it starts where the previous clip added ends (the first at 0). */
     add(target: TimelineTarget, animation: string | AnimationInput, options?: TimelineAddOptions): TimelineBuilder;
     /**
-     * The `timelines` entry for a motion file. Throws if a target has no `data-gf-id` or an
-     * animation is inline, since a motion file names both.
+     * The `timelines` entry for motion data. Throws if a target has no `data-gf-id` or an
+     * animation is inline, since motion data names both.
      */
     toJSON(): TimelineDef;
 }
@@ -291,12 +290,12 @@ export interface SeekTarget {
     el?: HTMLElement;
 }
 
-/** §23.2, framework-free. GFUI's `createMotion` / `MotionShow` wrap this. */
+/** The motion runtime of one screen or component (`createMotion`), framework-free. */
 export interface Motion {
     /**
      * The promises below resolve to `true` when every animation ran to its end, and to
      * `false` when one was interrupted (stopped, cleared, or a hide reversed by a show).
-     * MotionShow unmounts only on `true`.
+     * Remove an element after a hide only on `true`.
      */
     /** A library name, an entry with overrides, a timeline, or an inline animation (shorthand allowed). */
     play(el: HTMLElement | HTMLElement[], anim: PlayEntry | PlayEntry[]): Promise<boolean>;
@@ -315,19 +314,19 @@ export interface Motion {
     show(el: HTMLElement): Promise<boolean>;
     /** Hide step: plays On hide, then hidden (only when it resolves `true`). */
     hide(el: HTMLElement): Promise<boolean>;
-    /** Smart animate between two states of a group (§13.6). The caller switches the class. */
+    /** Smart animate between two states of a group. The caller switches the class. */
     transition(group: string, from: string, to: string): Promise<boolean>;
     /** Animation or timeline finished. Returns an unsubscribe function. */
     onEnd(name: string, fn: () => void): () => void;
-    /** Editor previews only (20 View §5.7). */
+    /** Jumps an animation or timeline to `t` ms, for previews and tests. */
     seek(target: SeekTarget, t: number): void;
     /**
      * The element is being removed: cancels its clips in playing timelines (the rest keeps
-     * playing), stops its animations and drops what the runtime keeps for it. GFUI's Motion
-     * bindings call this from the element's cleanup (§16).
+     * playing), stops its animations and drops what the runtime keeps for it. Call it from the
+     * element's cleanup.
      */
     release(el: HTMLElement): void;
-    /** Stops everything and clears the inline values it wrote (20 View §5.7). */
+    /** Stops everything and clears the inline values it wrote. */
     clearMotion(): void;
     /** clearMotion plus releases timelines; call on unmount. */
     destroy(): void;
@@ -341,9 +340,9 @@ export interface MotionOptions {
     library: Library;
     /**
      * Finds the elements of an id. Default: `[data-gf-id]` / `[data-gf-iid]` inside the root.
-     * GFUI passes its own to include portal containers the screen owns (§23.1).
+     * Pass your own to include elements outside the root, such as portal containers.
      */
     resolve?: (id: ElementId, root: HTMLElement) => HTMLElement[];
-    /** Values of animation props (`{ "prop": "enterAnimation" }`, §12.1). */
+    /** Values of animation props (`{ "prop": "enterAnimation" }`). */
     props?: () => Record<string, SlotEntry | SlotEntry[] | undefined>;
 }

@@ -34,7 +34,7 @@ const canBeAbsolute = (prop: PropName): boolean => prop === 'rotate' || isScaleP
 
 const cache = new WeakMap<object, { duration: number; prop: string; track: NormalizedTrack }>();
 
-/** Reads one track in any of its forms (editor JSON, shorthand, `{ absolute, keyframes }`). */
+/** Reads one track in any of its forms (full keyframes, shorthand, `{ absolute, keyframes }`). */
 export function normalizeTrack(prop: PropName, track: Track | TrackInput, duration: number): NormalizedTrack {
     const hit = cache.get(track);
     if (hit && hit.duration === duration && hit.prop === prop) return hit.track;
@@ -42,7 +42,7 @@ export function normalizeTrack(prop: PropName, track: Track | TrackInput, durati
     const list = Array.isArray(track) ? track : track.keyframes;
     const keyframes = expandList(list, duration);
     const flagged = !Array.isArray(track) && !!track.absolute;
-    // The spec's form (F-211): `relative: false` on the first keyframe.
+    // The keyframe form: `relative: false` on the first keyframe.
     const absolute = canBeAbsolute(prop) && (flagged || keyframes[0]?.relative === false);
 
     const out = { keyframes, absolute };
@@ -50,7 +50,7 @@ export function normalizeTrack(prop: PropName, track: Track | TrackInput, durati
     return out;
 }
 
-/** An animation with every track in the editor's form: full keyframes, `{ absolute: true, keyframes }` when absolute. */
+/** An animation with every track in the full form: full keyframes, `{ absolute: true, keyframes }` when absolute. */
 export function expandAnimation(input: AnimationInput | AnimationDef): AnimationDef {
     const tracks: Record<string, Track> = {};
     for (const prop of Object.keys(input.tracks)) {
@@ -95,9 +95,9 @@ function check(name: string, def: AnimationDef): string[] {
 }
 
 /**
- * `src/assets/animations.json` written in code: adds `schemaVersion`, expands the shorthand into
- * the editor's keyframes, and warns about unknown properties and bad units. The result is plain
- * data: `JSON.stringify(library)` is a valid `animations.json`.
+ * An animation library written in code: adds `schemaVersion`, expands the shorthand into
+ * full keyframes, and warns about unknown properties and bad units. The result is plain
+ * data: `JSON.stringify(library)` gives a valid library JSON file.
  */
 export function defineLibrary(animations: Record<string, AnimationInput | AnimationDef>): Library {
     const out: Library = { schemaVersion: 1, animations: {} };
@@ -109,7 +109,7 @@ export function defineLibrary(animations: Record<string, AnimationInput | Animat
     return out;
 }
 
-/** A screen's `<Name>.motion.json` written in code: adds `schemaVersion`. */
+/** A screen's motion data written in code: adds `schemaVersion`. */
 export function defineMotion(data: Omit<MotionData, 'schemaVersion'> & { schemaVersion?: 1 }): MotionData {
     return { ...data, schemaVersion: 1 };
 }

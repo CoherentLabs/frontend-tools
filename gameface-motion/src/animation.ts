@@ -40,7 +40,7 @@ export function toChannelValue(prop: string, raw: KeyframeValue | NumericValue, 
         if (!(prop in channel.units)) channel.units[prop] = raw.unit || defaultUnit(prop);
         return raw.num;
     }
-    if (isToken(raw)) warnOnce(`Token ${raw} reached the runtime; tokens are resolved by the editor at build.`);
+    if (isToken(raw)) warnOnce(`Token ${raw} reached the runtime; resolve tokens before passing motion data to the runtime.`);
 
     const n = parseNumeric(raw);
     if (!n) return raw as string;
@@ -60,12 +60,12 @@ export function toChannelValue(prop: string, raw: KeyframeValue | NumericValue, 
 
 /**
  * Builds the anime.js parameters that tween `channel.values` for one animation,
- * with a slot entry's overrides (§14.1, §14.2):
+ * with a slot entry's overrides:
  *
  * - `at` times become keyframe segments; a segment's ease is the arriving
- *   keyframe's, else the entry's, else the animation's (F-213).
- * - `duration` on the entry stretches every `at` (F-214); `delay` shifts the start.
- * - The first keyframe is the start value; `from: "current"` reads the element (F-211).
+ *   keyframe's, else the entry's, else the animation's.
+ * - `duration` on the entry stretches every `at`; `delay` shifts the start.
+ * - The first keyframe is the start value; `from: "current"` reads the element.
  *
  * Sets the channel's start values so the first write shows the first frame.
  */

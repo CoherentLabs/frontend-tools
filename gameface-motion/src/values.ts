@@ -25,7 +25,7 @@ export function toDegrees(num: number, unit: string): number {
     }
 }
 
-/** The transform parts the wrapper animates. They are offsets on top of the element's base (§14.4). */
+/** The transform parts the wrapper animates. They are offsets on top of the element's base. */
 export const TRANSFORM_PROPS: ReadonlySet<string> = new Set(['x', 'y', 'rotate', 'scale', 'scaleX', 'scaleY']);
 
 export const isTransformProp = (prop: PropName): boolean => TRANSFORM_PROPS.has(prop);
@@ -45,5 +45,5 @@ export function defaultUnit(prop: PropName): string {
     return '';
 }
 
-/** `$token` values are resolved by the editor at build; the runtime never sees them in a release build. */
+/** `$token` values must be resolved before the data reaches the runtime; a token left in is warned about. */
 export const isToken = (value: KeyframeValue): boolean => typeof value === 'string' && value.charAt(0) === '$';

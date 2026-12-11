@@ -1,10 +1,9 @@
 /**
- * gameface-motion: the animation runtime of the Coherent Editor (spec D-75).
+ * gameface-motion: an animation library for Gameface.
  *
- * Plays declarative JSON animations (`src/assets/animations.json`,
- * `<Name>.motion.json`) with anime.js for timing and a write layer that writes
- * the values through the CSS Typed OM. Framework-free; GFUI's
- * `@components/Utility/Motion` adds the Solid bindings.
+ * Plays declarative animations (a library of named animations plus each screen's
+ * motion data) with anime.js for timing and a write layer that writes the values
+ * through the CSS Typed OM. Framework-free.
  */
 export { createMotion, animate } from './motion';
 export { defineLibrary, defineMotion, expandAnimation } from './define';

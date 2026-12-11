@@ -9,8 +9,8 @@ export type BasePart =
     | { kind: 'matrix'; m: Matrix4 };
 
 /**
- * The element's own transform, which the wrapper can't read back (§14.2).
- * Written between the animated translate and the animated rotate / scale (§14.4).
+ * The element's own transform, which the wrapper can't read back.
+ * Written between the animated translate and the animated rotate / scale.
  */
 export interface BaseTransform {
     parts: BasePart[];
@@ -38,7 +38,7 @@ function partToCss(part: BasePart): string {
     }
 }
 
-/** Reads a `base` entry of `<Name>.motion.json`, keeping the key order the editor wrote. */
+/** Reads a `base` entry of motion data, keeping its key order. */
 export function parseBase(values: BaseValues | undefined): BaseTransform {
     const parts: BasePart[] = [];
     let opacity: number | undefined;
@@ -88,8 +88,8 @@ export function createBaseComponents(parts: BasePart[]): CSSTransformComponent[]
                 out.push(new CSSScale(part.x, part.y));
                 break;
             case 'matrix':
-                // Fixed for the whole animation (§14.4). Needs a T-run on the target
-                // version: DOMMatrix construction is only partly exposed in Gameface.
+                // Fixed for the whole animation. DOMMatrix construction is only
+                // partly exposed in Gameface, so check support first.
                 if (!supportsTypedMatrix()) return null;
                 try {
                     out.push(new CSSMatrixComponent(new DOMMatrix(part.m)));

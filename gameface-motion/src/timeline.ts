@@ -10,10 +10,10 @@ import { createChannel, channelChanged, type Channel } from './write-layer/chann
 import type { ElementWriter } from './write-layer/element-writer';
 import { flush } from './write-layer/scheduler';
 
-/** A clip as the runner reads it: from a motion file, or from `createTimeline()` (an inline animation). */
+/** A clip as the runner reads it: from motion data, or from `createTimeline()` (an inline animation). */
 export type RunnerClip = Omit<TimelineClip, 'animation'> & { animation: string | AnimationInput };
 
-/** A timeline as the runner reads it: a motion file's, or one built in code (element targets allowed). */
+/** A timeline as the runner reads it: from motion data, or one built in code (element targets allowed). */
 export interface RunnerDef {
     tracks: { target: TimelineTarget; clips: RunnerClip[] }[];
 }
@@ -23,7 +23,7 @@ export interface TimelineContext {
     library: Library;
     resolve(id: ElementId): HTMLElement[];
     writerFor(el: HTMLElement): ElementWriter;
-    /** Stops other animations on the element and blocks its slots while the timeline plays (§14.3, §16). */
+    /** Stops other animations on the element and blocks its slots while the timeline plays. */
     lock(el: HTMLElement): void;
     unlock(el: HTMLElement): void;
     emitEnd(name: string): void;
@@ -31,7 +31,7 @@ export interface TimelineContext {
 
 /** The runner as the motion instance sees it: a Timeline plus `release`. */
 export interface TimelineRunner extends Timeline {
-    /** Cancels the element's clips; the rest keeps playing (§16, `Motion.release`). */
+    /** Cancels the element's clips; the rest keeps playing (`Motion.release`). */
     release(el: HTMLElement): void;
 }
 
@@ -70,7 +70,7 @@ function warnOnce(message: string): void {
     console.warn(`[gameface-motion] ${message}`);
 }
 
-/** Children taken in stagger order (§16: "the children are taken when the timeline starts"). */
+/** Children taken in stagger order (the children are taken when the timeline starts). */
 function staggerTargets(targets: HTMLElement[], clip: RunnerClip): HTMLElement[] {
     if (!clip.stagger) return targets;
     const children: HTMLElement[] = [];
@@ -97,7 +97,7 @@ export function trimRange(def: AnimationDef, clip: Pick<TimelineClip, 'duration'
 }
 
 /**
- * A playable timeline from `<Name>.motion.json` › `timelines` (§16, §23.3).
+ * A playable timeline from the motion data's `timelines`.
  *
  * The timeline is a clock. Each clip on each element is its own paused anime.js animation
  * tweening a channel, and the clock seeks it to the clip's local time: clamped to the trim,
@@ -134,7 +134,7 @@ export function createTimelineRunner(name: string, def: TimelineDef | RunnerDef,
         done?.(completed);
     }
 
-    /** Looks the targets up now: an absent element gets no clips, the rest plays in sync (§16). */
+    /** Looks the targets up now: an absent element gets no clips, the rest plays in sync. */
     function plan(): ClipRun[] {
         const out: ClipRun[] = [];
         let index = 0;
@@ -225,7 +225,7 @@ export function createTimelineRunner(name: string, def: TimelineDef | RunnerDef,
     /**
      * Builds every clip. Clips that don't read the element are built first; then the ones that
      * start `from: "current"`, in start order, each reading the element as the clips before it
-     * leave it at its start (the editor computes the same from the file).
+     * leave it at its start (the same as motion data describes it).
      */
     function build(planned = plan()): Timer {
         detach();
@@ -279,7 +279,7 @@ export function createTimelineRunner(name: string, def: TimelineDef | RunnerDef,
 
     return {
         play() {
-            // Resume after pause; otherwise look the targets up again and start over (§16).
+            // Resume after pause; otherwise look the targets up again and start over.
             const resume = playing && clock !== null && clock.paused && !clock.completed;
             if (!resume) {
                 // Played again before it ended: the earlier play was interrupted.

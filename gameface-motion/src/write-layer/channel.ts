@@ -2,9 +2,9 @@ import type { ElementWriter } from './element-writer';
 import { schedule } from './scheduler';
 
 /**
- * A set of plain values anime.js tweens (anime.js is used for timing only, F-223).
+ * A set of plain values anime.js tweens (anime.js is used for timing only).
  * One channel feeds every element of a group, so starting an animation on N
- * elements creates one tween set, not N (§14.4). Each element's writer composes
+ * elements creates one tween set, not N. Each element's writer composes
  * the channels that feed it and writes the result.
  */
 export interface Channel {
@@ -12,7 +12,7 @@ export interface Channel {
     values: Record<string, number | string>;
     /** Unit of each numeric value. */
     units: Record<string, string>;
-    /** `replace`: the latest channel wins; `add`: values add up (timeline Blend, F-215). */
+    /** `replace`: the latest channel wins; `add`: values add up (timeline blend). */
     composition: 'replace' | 'add';
     /** Inactive channels are skipped when composing (timeline clips outside their window and hold). */
     active: boolean;
@@ -20,7 +20,7 @@ export interface Channel {
     droppable: boolean;
     /**
      * Compose order on the element: higher goes on top. Slot animations are 0; timeline clips are
-     * above them, the clip that started most recently highest (§16).
+     * above them, the clip that started most recently highest.
      */
     order: number;
     /** Creation order, the tie-break for `order`: a newer channel goes on top. */

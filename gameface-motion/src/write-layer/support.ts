@@ -3,8 +3,8 @@
  *
  * The defaults are Gameface's documented CSSUnitValue properties
  * (content_development/csstypedobjectmodel), minus `font-size`, which the
- * benchmark found silently ignored when animated (§14.4). The Gameface support
- * list (D-83, `typed-om.*` items) decides the final set per version. Internal for now:
+ * benchmark found silently ignored when animated. The set may change per
+ * Gameface version. Internal for now:
  * `setTypedOMProperties` is not exported from the package entry.
  */
 const DEFAULT_TYPED_OM_PROPERTIES = [
@@ -32,11 +32,11 @@ export const isTypedOMProperty = (property: string): boolean => typedOMPropertie
 const g = globalThis as Record<string, unknown>;
 const has = (name: string): boolean => typeof g[name] !== 'undefined';
 
-/** Typed OM transform classes exist (GFUI's runtime constructs them in Gameface). */
+/** Typed OM transform classes exist (Gameface constructs them). */
 export const supportsTypedTransform = (): boolean =>
     has('CSSTransformValue') && has('CSSTranslate') && has('CSSRotate') && has('CSSScale') && has('CSSUnitValue');
 
 export const supportsTypedUnits = (): boolean => has('CSSUnitValue');
 
-/** A base with skew or perspective is a CSSMatrixComponent holding a DOMMatrix (§14.4). */
+/** A base with skew or perspective is a CSSMatrixComponent holding a DOMMatrix. */
 export const supportsTypedMatrix = (): boolean => has('CSSMatrixComponent') && has('DOMMatrix');

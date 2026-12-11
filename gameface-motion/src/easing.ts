@@ -16,13 +16,13 @@ function springParams(args: string): Record<string, number> {
 }
 
 /**
- * Turns an easing name from the JSON (§14.1, F-207) into what anime.js v4 takes.
+ * Turns an easing name from motion data into what anime.js v4 takes.
  * anime's own parser covers `outQuad`, `inOutBack(1.7)`, `outElastic(1, .5)`…;
  * v4 no longer parses `steps()`, `cubicBezier()`, `linear()` or `spring()` strings,
  * so those are turned into functions here.
  *
  * A spring is used for its easing curve only: the segment keeps the duration from
- * the keyframes, as the editor's timeline shows it.
+ * the keyframes, as a timeline shows it.
  */
 export function resolveEase(name: string | undefined): EasingParam | undefined {
     if (!name) return undefined;

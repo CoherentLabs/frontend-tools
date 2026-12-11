@@ -1,6 +1,6 @@
 const assert = require('assert');
 
-// The write layer in the engine: values must land in the element's Typed OM styles (§14.4).
+// The write layer in the engine: values must land in the element's Typed OM styles.
 const round3 = (n) => Math.round(n * 1000) / 1000;
 
 describe('Write layer', () => {

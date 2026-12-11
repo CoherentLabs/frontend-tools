@@ -23,7 +23,7 @@ interface TypedTransform {
 type Composed = NumericValue | string;
 
 /**
- * Writes one element's animated values (§14.4).
+ * Writes one element's animated values.
  *
  * - Transform: `translate(x, y) <base parts> rotate(r) scale(sx, sy)`. Through the
  *   Typed OM the same CSSTransformValue is kept and its components are mutated in
@@ -183,7 +183,7 @@ export class ElementWriter {
         writers.delete(this.el);
     }
 
-    /** Compose order: `order`, then creation (§16: the clip that started most recently wins). */
+    /** Compose order: `order`, then creation (the clip that started most recently wins). */
     private sort(): void {
         if (this.channels.length > 1) this.channels.sort((a, b) => a.order - b.order || a.seq - b.seq);
     }
@@ -308,7 +308,7 @@ export class ElementWriter {
     private writeTransform(x: number, xUnit: string, y: number, yUnit: string, rotate: number, sx: number, sy: number): void {
         if (this.transform === undefined) this.transform = this.buildTypedTransform();
 
-        // Gameface bug (cohtml 3.1.2, found by GFUI): if the first set of a
+        // Gameface bug (cohtml 3.1.2): if the first set of a
         // CSSTransformValue has a translate of exactly (0, 0), that object stays
         // broken. Until it has been set once with a non-zero translate, use strings.
         const typed = this.transform && this.map && (this.transformSetOnce || x !== 0 || y !== 0);
@@ -475,7 +475,7 @@ const shared: {
 } = { transform: undefined, setOnce: false, units: new Map() };
 
 /**
- * The group fast path (§14.4 "one tween per group"). When a `replace` channel is the
+ * The group fast path (one tween per group). When a `replace` channel is the
  * only thing animating each of its elements, and none of them has a base transform,
  * every element shows the same values: compose them once, mutate one shared set of
  * Typed OM objects, and set that on each element. Elements that don't qualify (another

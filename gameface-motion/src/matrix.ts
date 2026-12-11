@@ -1,6 +1,6 @@
 /**
  * 4×4 matrix helpers. Gameface's DOMMatrix has no maths methods (no multiply,
- * inverse, rotate…), so the wrapper computes the 16 numbers itself (§14.4, F-235).
+ * inverse, rotate…), so the wrapper computes the 16 numbers itself.
  * Matrices are column-major, like CSS `matrix3d()`.
  */
 

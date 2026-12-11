@@ -1,6 +1,6 @@
 const assert = require('assert');
 
-// Writing animations without the editor (decision doc §6): defineLibrary and the shorthand,
+// Writing animations in code: defineLibrary and the shorthand,
 // inline animations in play, animate(), createMotion without data, slots in the markup.
 describe('Authoring in code', () => {
     before(async () => {
@@ -18,7 +18,7 @@ describe('Authoring in code', () => {
         await gf.executeScript(() => cleanTestPage());
     });
 
-    it('Should expand the shorthand into the editor\'s keyframes', async () => {
+    it('Should expand the shorthand into full keyframes', async () => {
         const result = await gf.executeScript(() => JSON.parse(JSON.stringify(gamefaceMotion.defineLibrary({
             'slide-up': { duration: 300, ease: 'outQuad', tracks: { y: ['20px', '0px'], opacity: [0, 1] } },
             'pop': { duration: 200, tracks: { scale: [1, 1.2, 1] } },

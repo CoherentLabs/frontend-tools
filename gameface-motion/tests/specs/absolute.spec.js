@@ -1,6 +1,6 @@
 const assert = require('assert');
 
-// Absolute rotate and scale (decision doc §3, option A; spec F-211). Fixture bases:
+// Absolute rotate and scale. Fixture bases:
 // a1 rotate 12deg, e1 scale 0.8, d1 a skew matrix. Boxes are 80 px wide when drawn straight.
 describe('Absolute tracks', () => {
     before(async () => {
