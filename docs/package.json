@@ -10,6 +10,7 @@
     "@actions/core": "^1.11.1",
     "@actions/github": "^6.0.0",
     "@astrojs/starlight": "0.37.6",
+    "animejs": "^4.5.0",
     "astro": "5.17.1",
     "coherent-docs-theme": "^1.1.0",
     "gray-matter": "^4.0.3",

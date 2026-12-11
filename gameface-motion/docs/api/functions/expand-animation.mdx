@@ -1,0 +1,50 @@
+---
+title: 'expandAnimation()'
+sidebar:
+    order: 4
+---
+
+```ts
+import { expandAnimation } from 'gameface-motion';
+
+expandAnimation(input: AnimationInput): AnimationDef
+```
+
+Converts one animation written with the [shorthand](/gameface-motion/concepts/animations/#the-shorthand)
+into the full format the library plays. Use it to see exactly when each value is reached, or to
+store one animation in the full format.
+
+You rarely need to call it: [defineLibrary](/gameface-motion/api/functions/define-library/) and
+every method that takes an inline animation expand the shorthand for you.
+
+## Parameters
+
+| Parameter | Type | Description |
+|---|---|---|
+| `input` | `AnimationInput` | One animation, in the shorthand or the full format. |
+
+## Returns
+
+An `AnimationDef` where every track is a full list of keyframes. Shorthand values are spread evenly
+over the duration. Absolute tracks become `{ absolute: true, keyframes }`.
+
+## Example
+
+```ts
+expandAnimation({ duration: 400, tracks: { y: ['0px', '-20px', '0px'] } });
+
+// {
+//     duration: 400,
+//     tracks: {
+//         y: [
+//             { at: 0,   to: '0px' },
+//             { at: 200, to: '-20px' },
+//             { at: 400, to: '0px' },
+//         ],
+//     },
+// }
+```
+
+## See also
+
+- [Writing animations](/gameface-motion/concepts/animations/)

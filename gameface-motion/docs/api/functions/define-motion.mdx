@@ -1,0 +1,51 @@
+---
+title: 'defineMotion()'
+sidebar:
+    order: 3
+---
+
+```ts
+import { defineMotion } from 'gameface-motion';
+
+defineMotion(data: Omit<MotionData, 'schemaVersion'>): MotionData
+```
+
+Builds the motion data of a screen in code. It adds the `schemaVersion` and gives you type checking
+and autocompletion while you write. Apart from that, the object is returned as it is.
+
+You only need motion data for custom triggers, timelines in slots, `base` values and state
+transitions. See [Optional: motion data](/gameface-motion/getting-started/getting-to-know/#optional-motion-data)
+for when it is worth it.
+
+## Parameters
+
+| Parameter | Type | Description |
+|---|---|---|
+| `data` | `MotionData` without `schemaVersion` | Any of `elements`, `base`, `states` and `timelines`. |
+
+| Key | What it holds |
+|---|---|
+| `elements` | For each `data-gf-id`, the animations of its slots (`show`, `hide`, `loop`, `create`, `destroy`) and its custom triggers (`custom`). See [Slots and triggers](/gameface-motion/concepts/slots-and-triggers/). |
+| `base` | For each `data-gf-id`, the transform values the element has in CSS. See [Relative and absolute](/gameface-motion/concepts/relative-and-absolute/). |
+| `states` | State groups for [transition](/gameface-motion/api/motion/transition/). See [State transitions](/gameface-motion/concepts/state-transitions/). |
+| `timelines` | Named timelines for [timeline](/gameface-motion/api/motion/timeline/). See [Timelines](/gameface-motion/concepts/timelines/). |
+
+## Returns
+
+`MotionData`: a copy of `data` with `schemaVersion: 1`.
+
+## Example
+
+```ts
+import { createMotion, defineMotion } from 'gameface-motion';
+import { library } from './animations';
+
+const data = defineMotion({
+    elements: {
+        'health-bar': { show: ['slide-up'], custom: { damage: ['shake'] } },
+    },
+});
+
+const motion = createMotion({ root: hud, library, data });
+motion.trigger('damage');
+```

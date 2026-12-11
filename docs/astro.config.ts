@@ -16,6 +16,7 @@ async function getConfig() {
     'vite-gameface-style-transformer',
     'vite-gameface-rasterize',
     'interaction-manager',
+    'gameface-motion',
     'data-binding-autocomplete', 
     'eslint-plugin-gameface', 
     'create-gameface-app', 
@@ -64,6 +65,32 @@ async function getConfig() {
         { label: 'Getting Started', autogenerate: { directory: 'interaction-manager/getting-started' } },
         { label: 'Features', autogenerate: { directory: 'interaction-manager/features' } },
         generateMultipleDocsChangelog('interaction-manager', path.join(__dirname, `./src/content/docs/interaction-manager/changelog/index.mdx`)),
+      ],
+    },
+    {
+      link: '/gameface-motion/getting-started',
+      label: 'Gameface Motion',
+      id: 'gameface-motion',
+      icon: 'star',
+      items: [
+        await generateVersionWithPackageJSON(
+          '../gameface-motion/package.json',
+          'https://npmjs.org/gameface-motion'
+        ),
+        { label: 'Getting Started', autogenerate: { directory: 'gameface-motion/getting-started' } },
+        { label: 'Concepts', autogenerate: { directory: 'gameface-motion/concepts' } },
+        generateMultipleDocsChangelog('gameface-motion', path.join(__dirname, `./src/content/docs/gameface-motion/changelog/index.mdx`)),
+        {
+          label: 'API Reference',
+          collapsed: true,
+          items: [
+            'gameface-motion/api/create-motion',
+            { label: 'Motion instance methods', collapsed: true, autogenerate: { directory: 'gameface-motion/api/motion' } },
+            'gameface-motion/api/timeline',
+            { label: 'Functions', collapsed: true, autogenerate: { directory: 'gameface-motion/api/functions' } },
+            'gameface-motion/api/types',
+          ],
+        },
       ],
     },
     {
@@ -242,15 +269,23 @@ async function getConfig() {
 
   return defineConfig({
     vite: {
+      // Pre-bundle the anime.js entry points the gameface-motion previews use. Without this, the dev
+      // server finds them only when a preview loads, re-bundles, and the open page gets 504s.
+      optimizeDeps: {
+        include: ['animejs', 'animejs/animation', 'animejs/easings', 'animejs/timer', 'animejs/utils'],
+      },
       server: {
         fs: {
-          allow: ['.', './src/content/docs/interaction-manager', './src/content/docs/eslint-plugin-gameface', './src/content/docs/gameface-cli'],
+          allow: ['.', './src/content/docs/interaction-manager', './src/content/docs/eslint-plugin-gameface', './src/content/docs/gameface-cli', '../gameface-motion/src'],
         },
       },
       resolve: {
         preserveSymlinks: true,
+        // The gameface-motion previews import the library source; its anime.js comes from the docs' own node_modules.
+        dedupe: ['animejs'],
         alias: {
           '@components': path.join(__dirname, "src", "components"),
+          '@gameface-motion': path.join(__dirname, "..", "gameface-motion", "src", "gameface-motion.ts"),
         }
       }
     },

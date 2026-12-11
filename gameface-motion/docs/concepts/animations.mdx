@@ -1,0 +1,141 @@
+---
+title: Writing animations
+sidebar:
+    order: 1
+---
+
+:::note[What you need]
+Nothing yet. This page is about writing animations. You keep them in an animation library
+(`defineLibrary` or a JSON file) and play them with a motion instance from `createMotion`, or you
+pass them straight to `animate()`. If these terms are new, start with
+[Getting to know Gameface Motion](/gameface-motion/getting-started/getting-to-know/).
+:::
+
+Every animation in `gameface-motion` is described the same way: it has a **duration** and a set of
+**tracks**, one for each property it changes. A track is a list of **keyframes**, and each keyframe
+says which value the property should have at a certain moment. Between two keyframes, the library
+moves the value smoothly from one to the other, following an easing curve.
+
+Here is an animation called `slide-up` written out in full. It lasts 300 ms; during that time the
+element moves from 20 pixels below its place up to its place, and its opacity goes from 0 to 1:
+
+```ts
+const library = defineLibrary({
+    'slide-up': {
+        duration: 300,
+        ease: 'outQuad',
+        tracks: {
+            y:       [{ at: 0, to: '20px' }, { at: 300, to: '0px' }],
+            opacity: [{ at: 0, to: 0 },      { at: 300, to: 1 }],
+        },
+    },
+});
+```
+
+A collection of named animations like this is called a **library**. What `defineLibrary` returns
+is plain data in the library format, so `JSON.stringify(library)` gives you a valid JSON file. You
+can keep your library in code, or store it in a file such as `src/assets/animations.json` and
+import it; both work the same way.
+
+## The shorthand
+
+Writing the time of every keyframe by hand is rarely necessary. If you give a track a plain list of
+values instead, the library spreads them evenly over the duration for you:
+
+```ts
+tracks: {
+    y:       ['20px', '0px'],         // at 0 ms and at 300 ms
+    scale:   [1, 1.2, 1],             // at 0, 150 and 300 ms
+    opacity: ['current', 0],          // from whatever the element shows now, to 0
+}
+```
+
+When one step needs its own easing, write that item as a keyframe without `at`, for example
+`[0, { to: 1, ease: 'outBack' }]`. And if every item in a list does have an `at`, the list is used
+exactly as written, so you can mix both styles across tracks.
+
+The shorthand is accepted everywhere an animation is: in `defineLibrary`, in `motion.play`, in
+`animate()` and in timelines.
+
+## Animation settings
+
+Besides its tracks, an animation has a few settings that apply to the whole animation:
+
+| Setting | Type | Default | What it does |
+|---|---|---|---|
+| `duration` | `number` | required | The length of the animation in milliseconds. All keyframe times fall within it. |
+| `ease` | `string` | `linear` | The easing curve used for every step that doesn't set its own. |
+| `repeat` | `number \| 'infinite'` | `0` | How many times the animation plays again after the first time. `'infinite'` keeps it going until it is stopped. |
+| `alternate` | `boolean` | `false` | When repeating, every second play runs backwards, so the element moves back and forth instead of jumping back to the start. |
+| `tracks` | object | required | One track for each property the animation changes. |
+
+## Keyframes
+
+When you write keyframes in full, each one can have these fields:
+
+| Field | What it means |
+|---|---|
+| `at` | The moment of this keyframe, in milliseconds from the start of the animation. |
+| `to` | The value the property has at that moment. |
+| `from` | Only on the first keyframe: the value to start from. Use `'current'` to start from whatever the element shows when the animation begins. |
+| `ease` | The easing curve of the step that leads into this keyframe. |
+| `relative` | Only on the first keyframe: `false` turns the track into an absolute one. See [Relative and absolute values](/gameface-motion/concepts/relative-and-absolute/). |
+
+Starting from `'current'` is especially useful for animations that can begin at any moment. If a
+fade-out starts while a fade-in is still halfway through, a fade-out that starts from `'current'`
+simply continues from the opacity the element has at that point, instead of jumping to fully
+visible first.
+
+## Which properties you can animate
+
+| Property | Values | Notes |
+|---|---|---|
+| `x`, `y` | lengths, such as `'20px'`, `'2vh'` or `'10%'` | Moves the element. A plain number is read as pixels. |
+| `rotate` | angles, such as `'15deg'` or `'0.5turn'` | Rotates the element. A plain number is read as degrees. |
+| `scale`, `scaleX`, `scaleY` | numbers | Resizes the element; `scale` changes both directions at once. |
+| `opacity` | from `0` to `1` | |
+| any other CSS property | the same values as in CSS | Use the CSS name, for example `background-color`, `filter`, `width` or a custom property like `--glow`. |
+
+`x`, `y`, `rotate` and `scale` are combined into the element's `transform`, which is the cheapest
+way to move and resize things on screen. All other properties are written under their own names.
+Properties with numeric values, such as `width` or `letter-spacing`, are animated as numbers, while
+colours and filters are blended by anime.js.
+
+## Easing curves
+
+An easing curve controls how a value speeds up and slows down between two keyframes. Any
+[anime.js easing](https://animejs.com/documentation/easings) name works, with or without
+parameters:
+
+```ts
+'linear'  'outQuad'  'inOutCubic'  'outBack(1.7)'  'outElastic(1, .5)'
+'steps(5)'  'cubicBezier(.2, .8, .2, 1)'  'spring({ mass: 1, stiffness: 100, damping: 10 })'
+```
+
+A spring gives a natural, bouncy curve. Note that only its shape is used: the step still takes
+exactly the time its keyframes give it, so a spring never makes an animation longer.
+
+## Catching mistakes early
+
+A misspelled property name or a malformed value doesn't cause an error in CSS; the animation just
+does nothing, which can be hard to track down. To help with that, `defineLibrary` checks each
+animation and warns in the console, naming the animation, when it finds:
+
+- a property name it doesn't recognise, which is most likely a typo (`opactiy`);
+- a value for `x`, `y` or `rotate` that is not a valid length or angle (`'20 px'`, `'abc'`).
+
+The warnings don't stop anything: the library is still returned as written, so you can fix the
+mistake at your own pace.
+
+## Animations without a name
+
+An animation that is only used in one place doesn't need a name in the library. You can pass it
+straight to `motion.play`:
+
+```ts
+await motion.play(badge, { duration: 250, tracks: { scale: [0.8, 1.1, 1] } });
+```
+
+A good rule of thumb is to name the animations that are shared between elements or screens, and
+the ones you want to use in slots and timelines stored in JSON files, since those always refer to
+animations by name. Everything else can stay inline, next to the code that plays it.

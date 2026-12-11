@@ -1,0 +1,126 @@
+---
+title: Playing from code
+sidebar:
+    order: 2
+---
+
+:::note[What you need]
+`animate()` needs nothing. `motion.play` needs a motion instance,
+`createMotion({ root, library })`; no motion data.
+:::
+
+Playing an animation from your own code is the most direct way to use the library: your code
+decides when something should move, and plays it. There are two ways to do that: `motion.play`,
+which plays animations through a screen's motion instance, and `animate()`, a single function for
+quick effects that need no setup. Most screens can be animated with these two alone; the other
+Concepts pages add ways to play animations automatically.
+
+## Playing animations with `motion.play`
+
+`motion.play` takes one element or a list of elements, and the animation to play. The animation can
+be given in several ways, so the same call covers most needs:
+
+```ts
+await motion.play(card, 'pop');                                        // an animation from the library, by name
+await motion.play([cardA, cardB], ['pop', 'glow']);                    // two animations on two cards, all at once
+await motion.play(card, { animation: 'pop', duration: 400 });          // a library animation with a longer duration
+await motion.play(card, { timeline: 'card-flip' });                    // a timeline from the motion data
+await motion.play(card, { duration: 200, tracks: { x: ['0px', '30px'] } }); // an animation written on the spot
+```
+
+When several animations or elements are given, everything starts together and the promise
+resolves once all of it has finished.
+
+Two more methods control what is already playing on an element: `motion.stop(el)` stops its
+animations where they are, and `motion.reverse(el)` plays them backwards from their current point,
+which is a simple way to undo an effect smoothly.
+
+## Quick effects with `animate()`
+
+Some effects don't belong to any screen's setup: a coin that flies to the counter, a number that
+flashes when it changes, a highlight on a button the player should press. For these, `animate()`
+plays an animation in a single call. You pass the elements, the values for each property, and the
+options:
+
+```ts
+import { animate } from 'gameface-motion';
+
+animate(coin, { x: ['0px', '240px'], y: ['0px', '-80px'], scale: [1, 0.5] }, { duration: 500, ease: 'inQuad' });
+```
+
+The values use the same [shorthand](/gameface-motion/concepts/animations/#the-shorthand) as the
+library, so each list is spread evenly over the duration. The elements can be a single element or
+any list of elements, such as an array or the result of `querySelectorAll`. These options are
+available:
+
+| Option | Default | What it does |
+|---|---|---|
+| `duration` | `300` | The length of the animation in milliseconds. |
+| `ease` | `'outQuad'` | The easing curve used for every step. |
+| `delay` | `0` | How long to wait, in milliseconds, before starting. |
+| `repeat` | `0` | How many times to play again after the first time, or `'infinite'`. |
+| `alternate` | `false` | When repeating, play every second time backwards. |
+| `stagger` | none | Start each element a little later than the one before: a number of milliseconds, or `{ each, from }` where `from` is `'first'`, `'last'`, `'center'` or `'random'`. |
+| `blend` | `'replace'` | With `'add'`, the animation adds to what is already playing instead of replacing it (see below). |
+| `autoplay` | `true` | With `false`, the animation is created paused, and you start it later with `play()`. |
+
+If you prefer, the values and the options can be passed as one object, with the values under
+`tracks`:
+
+```ts
+animate(rows, { duration: 250, stagger: 30, tracks: { opacity: [0, 1], x: ['-20px', '0px'] } });
+```
+
+### Controlling a running animation
+
+`animate()` returns a handle. You can wait for it like any other animation, or keep it and control
+the animation later, which is useful for effects that run until something happens, such as a
+loading spinner:
+
+```ts
+const spin = animate(loader, { rotate: ['0deg', '360deg'] }, { duration: 1000, repeat: 'infinite', ease: 'linear' });
+
+spin.pause();
+spin.play();
+spin.reverse();
+spin.seek(500);     // jump to 500 ms
+spin.stop();        // stop and remove the styles it wrote
+```
+
+### `animate()` on its own or on a motion instance
+
+`animate` exists both as a function you import directly and as a method of every motion instance.
+They behave the same, but they are cleaned up differently. `motion.animate(…)` belongs to that
+screen, so it stops when you call `motion.clearMotion()` or `motion.destroy()` for the screen. The
+imported `animate(…)` doesn't belong to any screen, so you stop it yourself through its handle when
+it is no longer needed.
+
+## Knowing how an animation ended
+
+Every call that plays something returns a promise that resolves to `true` or `false`. It resolves
+to `true` when everything ran all the way to the end, and to `false` when something interrupted it
+first, for example a call to `stop` or `clearMotion`, a hide animation reversed because the element
+was shown again, or a timeline that took control of the element.
+
+This makes it easy to chain steps that should only happen after a complete animation:
+
+```ts
+if (await motion.play(chest, 'open')) await motion.play(reward, 'reveal');
+```
+
+If the opening of the chest is interrupted, the reward is not revealed on top of a half-open chest.
+
+## Two animations on the same element
+
+When two animations change the same property of the same element, the newest one wins by default
+for as long as it plays. This is called `replace`, and it is usually what you want: a new
+animation takes over from the old one.
+
+Sometimes, though, you want both at once. A small shake when the player is hit should play on top of
+a panel that is still sliding in, not stop it. For that, use `blend: 'add'`: the values of the
+animations are added together (and scales are multiplied), so both movements are visible:
+
+```ts
+motion.play(panel, 'slide-up');
+motion.animate(panel, { x: ['0px', '4px', '-4px', '0px'] }, { duration: 150, blend: 'add' });
+```

@@ -1,0 +1,23 @@
+---
+title: Changelog
+---
+
+import { Badge } from '@astrojs/starlight/components'
+
+## 1.0.0 :badge[Latest]{variant="note"}
+
+<Badge text="Feature" variant="success" size="small" /> Initial release of `gameface-motion`.
+
+<Badge text="Feature" variant="success" size="small" /> Plays [keyframe animations](/gameface-motion/concepts/animations/) of move, rotate, scale, opacity and any other CSS property, with an ease per keyframe, `'current'` starting values, repeat and alternate. Animations can be kept in a library (`animations.json`) or written in code with `defineLibrary`, `defineMotion` and the shorthand.
+
+<Badge text="Feature" variant="success" size="small" /> [Plays animations from code](/gameface-motion/concepts/playing-from-code/) with `motion.play`, by name or inline, and with `animate()` for quick effects. Every call that plays something resolves to `true` when it ran to its end and to `false` when it was interrupted.
+
+<Badge text="Feature" variant="success" size="small" /> [Slots and triggers](/gameface-motion/concepts/slots-and-triggers/): `show`, `hide`, `loop`, `create`, `destroy` and custom triggers, set in the motion data or with `data-motion-*` attributes in the markup.
+
+<Badge text="Feature" variant="success" size="small" /> [Timelines](/gameface-motion/concepts/timelines/) with trim, hold, blend, stagger, seek and speed, written in the motion data or built in code with `createTimeline()`, and playable from slots.
+
+<Badge text="Feature" variant="success" size="small" /> [State transitions](/gameface-motion/concepts/state-transitions/) animate between the states of a component that its CSS describes.
+
+<Badge text="Feature" variant="success" size="small" /> [Relative and absolute values](/gameface-motion/concepts/relative-and-absolute/): animations add to the element's own transform, kept with `base`, and rotate and scale tracks can be absolute.
+
+<Badge text="Feature" variant="success" size="small" /> [Writes through the CSS Typed OM](/gameface-motion/concepts/under-the-hood/), once per element per frame, with one shared write for a group of elements playing the same animation.

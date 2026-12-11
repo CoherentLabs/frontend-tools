@@ -1,0 +1,325 @@
+---
+title: Quick start
+sidebar:
+    order: 4
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import MotionPreview from '@components/MotionPreview.astro';
+
+This page walks through the main features by building a small pause menu. You start with a
+single animation that needs no setup at all, then collect reusable animations in a library, make
+the menu animate on its own when it is shown and hidden, and finally play a short intro sequence.
+Each step builds on the one before, so it is worth reading them in order.
+
+Every snippet is shown in plain JavaScript and in SolidJS; pick the tab that matches your project,
+and the other snippets on the page switch with it. Below each step there is a live preview that
+runs the same code in your browser.
+
+## 1. Play a one-off animation
+
+The quickest way to animate something is the `animate()` function. You give it the elements to
+animate, the values each property should pass through, and a few options such as the duration:
+
+<Tabs syncKey="framework">
+<TabItem label="JavaScript">
+
+```ts
+import { animate } from 'gameface-motion';
+
+const coins = document.querySelectorAll<HTMLElement>('.coin');
+await animate(coins, { y: ['0px', '-20px', '0px'] }, { duration: 400, stagger: 50 });
+```
+
+</TabItem>
+<TabItem label="SolidJS">
+
+```tsx
+import { animate } from 'gameface-motion';
+
+const Coins = () => {
+    let row!: HTMLDivElement;
+
+    const hop = () =>
+        animate(row.children as HTMLCollectionOf<HTMLElement>, { y: ['0px', '-20px', '0px'] }, { duration: 400, stagger: 50 });
+
+    return (
+        <div ref={row} class="coins" onClick={hop}>
+            <div class="coin" />
+            <div class="coin" />
+            <div class="coin" />
+        </div>
+    );
+};
+```
+
+</TabItem>
+</Tabs>
+
+This makes every coin hop up 20 pixels and land again. When you give a list of values like
+`['0px', '-20px', '0px']`, the library spreads them evenly over the duration, so each coin is at
+its highest point after 200 ms and back in place after 400 ms. The `stagger: 50` option starts
+each coin 50 ms after the previous one, which turns a row of coins into a small wave.
+
+<MotionPreview demo="coins" />
+
+## 2. Give your animations names
+
+`animate()` is handy for one effect, but most animations in a game UI are used in many places.
+Instead of repeating them, you can define them once in a **library**, give each one a name, and
+then play them by name:
+
+<Tabs syncKey="framework">
+<TabItem label="JavaScript">
+
+```ts
+import { createMotion, defineLibrary } from 'gameface-motion';
+
+const library = defineLibrary({
+    'slide-up': { duration: 300, ease: 'outQuad', tracks: { y: ['20px', '0px'], opacity: [0, 1] } },
+    'fade-in':  { duration: 200, tracks: { opacity: [0, 1] } },
+    'fade-out': { duration: 200, tracks: { opacity: ['current', 0] } },
+    'pulse':    { duration: 800, repeat: 'infinite', alternate: true, tracks: { scale: [1, 1.05] } },
+});
+
+const menuRoot = document.querySelector<HTMLElement>('.pause-menu')!;
+const resumeButton = menuRoot.querySelector<HTMLElement>('.resume')!;
+
+const motion = createMotion({ root: menuRoot, library });
+
+await motion.play(resumeButton, 'slide-up');
+```
+
+</TabItem>
+<TabItem label="SolidJS">
+
+```tsx
+// animations.ts: the library, shared by every component
+import { defineLibrary } from 'gameface-motion';
+
+export const library = defineLibrary({
+    'slide-up': { duration: 300, ease: 'outQuad', tracks: { y: ['20px', '0px'], opacity: [0, 1] } },
+    'fade-in':  { duration: 200, tracks: { opacity: [0, 1] } },
+    'fade-out': { duration: 200, tracks: { opacity: ['current', 0] } },
+    'pulse':    { duration: 800, repeat: 'infinite', alternate: true, tracks: { scale: [1, 1.05] } },
+});
+```
+
+```tsx
+// PauseMenu.tsx
+import { onMount } from 'solid-js';
+import { createMotion } from 'gameface-motion';
+import { library } from './animations';
+
+const PauseMenu = () => {
+    let root!: HTMLDivElement;
+    let resumeButton!: HTMLDivElement;
+
+    const motion = createMotion({ root: () => root, library });
+
+    onMount(() => motion.play(resumeButton, 'slide-up'));
+
+    return (
+        <div ref={root} class="pause-menu">
+            <div ref={resumeButton} class="resume">Resume</div>
+        </div>
+    );
+};
+```
+
+</TabItem>
+</Tabs>
+
+Each animation lists its **tracks**, one per property it changes. `slide-up`, for example, moves
+the element up from 20 pixels below its place while fading it in, and `pulse` gently grows and
+shrinks the element forever. The `'current'` value in `fade-out` means "start from whatever the
+element shows right now", so the fade works the same whether the menu is fully visible or still
+fading in.
+
+`createMotion` creates a **motion instance** for one screen. It needs the library and a `root`,
+the element that contains the screen, and it is the object you use to play animations from then
+on. In SolidJS, pass the root as a function, because the `ref` is only set once the component has
+rendered. While building the library, `defineLibrary` also checks your animations and warns in the
+console about mistakes that would otherwise fail silently, such as a misspelled property name
+(`opactiy`) or a value that is not a valid length (`'20 px'`).
+
+Try each animation of the library on the button below. `pulse` keeps going until you press **Stop**,
+and the text on the right shows what the promise of `play` resolved to: `true` when the animation
+reached its end, `false` when something stopped or replaced it.
+
+<MotionPreview demo="library" />
+
+## 3. Animate the menu when it opens and closes
+
+So far your code has started every animation itself. Usually, though, you want an element to
+animate whenever it is shown or hidden, without repeating the animation names in every place that
+opens or closes it. **Slots** do this: you attach animations to moments in an element's life, and
+the library plays them when that moment comes. The simplest way to set them is in the markup, and
+then your code only needs to show and hide the menu:
+
+<Tabs syncKey="framework">
+<TabItem label="JavaScript">
+
+```html
+<div class="pause-menu" style="display: none" data-motion-show="slide-up" data-motion-hide="fade-out" data-motion-loop="pulse">
+    …
+</div>
+```
+
+```ts
+await motion.show(pauseMenu);   // plays slide-up, then starts pulse
+await motion.hide(pauseMenu);   // stops pulse, plays fade-out, then hides the menu
+```
+
+</TabItem>
+<TabItem label="SolidJS">
+
+```tsx
+import { createEffect, on } from 'solid-js';
+import { createMotion } from 'gameface-motion';
+import { library } from './animations';
+
+const PauseMenu = (props: { open: boolean }) => {
+    let menu!: HTMLDivElement;
+
+    const motion = createMotion({ root: () => menu, library });
+
+    // Plays slide-up and then pulse when the menu opens, fade-out when it closes.
+    createEffect(on(() => props.open, (open) => (open ? motion.show(menu) : motion.hide(menu)), { defer: true }));
+
+    return (
+        <div
+            ref={menu}
+            class="pause-menu"
+            style={{ display: 'none' }}
+            data-motion-show="slide-up"
+            data-motion-hide="fade-out"
+            data-motion-loop="pulse"
+        >
+            …
+        </div>
+    );
+};
+```
+
+</TabItem>
+</Tabs>
+
+`show` makes the menu visible and plays `slide-up`, and once it has finished, the `loop` slot
+starts `pulse`, which keeps running for as long as the menu is open. `hide` stops the loop, plays
+`fade-out`, and only then sets `display: none` on the menu. In SolidJS this means the menu stays
+mounted and `show`/`hide` take care of its visibility; if you wrapped it in `<Show>` instead, the
+menu would be removed before its fade-out could play.
+
+Players are quick, and a menu can be reopened while it is still closing. In that case `show` does
+not jump: it reverses the fade-out from wherever it is, and the promise returned by `hide`
+resolves to `false`, which tells you the menu was never fully hidden. The menu only gets
+`display: none` when the fade-out really reached its end. Try it below: press **Show**, then
+**Hide**, and press **Show** again before the menu has disappeared.
+
+<MotionPreview demo="slots" />
+
+Slots can also be written in motion data, which additionally supports custom events like
+`onDamage` and per-element settings. See [Slots and triggers](/gameface-motion/concepts/slots-and-triggers/).
+
+## 4. Play an intro sequence
+
+When the menu opens, you may want its parts to come in one after another rather than all at
+once. A **timeline** lets you place several animations in time and play them as a single
+sequence:
+
+<Tabs syncKey="framework">
+<TabItem label="JavaScript">
+
+```ts
+const intro = motion.createTimeline()
+    .add(title, 'slide-up')                                     // starts at 0
+    .add(buttonList, 'slide-up', { at: '-=150', stagger: 40 })  // starts 150 ms before the title's animation ends
+    .add(footer, 'fade-in', { at: '+=100' });                   // starts 100 ms after the first button's slide-up ends
+
+await intro.play();
+```
+
+</TabItem>
+<TabItem label="SolidJS">
+
+```tsx
+const PauseMenu = () => {
+    let root!: HTMLDivElement;
+    let title!: HTMLDivElement;
+    let buttonList!: HTMLDivElement;
+    let footer!: HTMLDivElement;
+
+    const motion = createMotion({ root: () => root, library });
+
+    onMount(() => {
+        motion.createTimeline()
+            .add(title, 'slide-up')                                     // starts at 0
+            .add(buttonList, 'slide-up', { at: '-=150', stagger: 40 })  // starts 150 ms before the title's animation ends
+            .add(footer, 'fade-in', { at: '+=100' })                    // starts 100 ms after the first button's slide-up ends
+            .play();
+    });
+
+    return (
+        <div ref={root} class="pause-menu">
+            <div ref={title} class="title">Paused</div>
+            <div ref={buttonList}>
+                <div class="button">Resume</div>
+                <div class="button">Settings</div>
+                <div class="button">Quit</div>
+            </div>
+            <div ref={footer} class="footer">v1.0.0</div>
+        </div>
+    );
+};
+```
+
+</TabItem>
+</Tabs>
+
+Each `add` places one animation on one element. By default an animation starts right after the
+previous one ends, and the `at` option moves it earlier (`'-=150'`) or later (`'+=100'`). With
+`stagger`, the animation plays on each child of the target in turn, so the buttons in
+`buttonList` slide up one after another, 40 ms apart. Note that the stagger does not count towards
+the end of an animation: the footer's `'+=100'` is measured from the end of the first button's
+animation, not the last one. The [Timelines](/gameface-motion/concepts/timelines/) page covers all
+the options.
+
+<MotionPreview demo="timeline" />
+
+## 5. Clean up when the screen closes
+
+The library keeps a little information about every element it animates. When the whole screen
+goes away, call `destroy` so that all its animations stop and that information is released:
+
+<Tabs syncKey="framework">
+<TabItem label="JavaScript">
+
+```ts
+motion.destroy();
+```
+
+</TabItem>
+<TabItem label="SolidJS">
+
+```tsx
+import { onCleanup } from 'solid-js';
+
+const PauseMenu = () => {
+    let root!: HTMLDivElement;
+    const motion = createMotion({ root: () => root, library });
+    onCleanup(() => motion.destroy());   // runs when the component is removed
+    // …
+};
+```
+
+</TabItem>
+</Tabs>
+
+If elements are added and removed while the screen stays open, such as items in a list, see
+[Cleanup and frameworks](/gameface-motion/concepts/cleanup/).
+
+## Next steps
+
+This page touched each feature briefly. The Concepts pages cover each of them in detail, starting
+with [Writing animations](/gameface-motion/concepts/animations/).

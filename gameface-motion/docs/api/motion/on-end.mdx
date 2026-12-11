@@ -1,0 +1,40 @@
+---
+title: 'motion.onEnd()'
+sidebar:
+    label: 'onEnd()'
+    order: 30
+---
+
+```ts
+motion.onEnd(name: string, fn: () => void): () => void
+```
+
+Calls `fn` every time the named animation or timeline finishes. Use it when you want to react to an
+animation that something else started, such as a slot, without holding on to its promise.
+
+## Parameters
+
+| Parameter | Type | Description |
+|---|---|---|
+| `name` | `string` | A library animation name or a timeline name. |
+| `fn` | `() => void` | Called each time it finishes. |
+
+## Returns
+
+A function that removes the listener.
+
+## Example
+
+```ts
+const off = motion.onEnd('reward', () => sound.play('coins'));
+
+// later, when you no longer need it:
+off();
+```
+
+## Good to know
+
+- It is called only when the animation ran to its end, not when it was stopped or interrupted.
+- It isn't called for inline animations, `animate()`, or timelines built with `createTimeline()`,
+  because they have no name.
+- [destroy](/gameface-motion/api/motion/destroy/) removes all the listeners.

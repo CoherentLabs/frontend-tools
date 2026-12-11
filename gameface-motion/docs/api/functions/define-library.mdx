@@ -1,0 +1,65 @@
+---
+title: 'defineLibrary()'
+sidebar:
+    order: 2
+---
+
+```ts
+import { defineLibrary } from 'gameface-motion';
+
+defineLibrary(animations: Record<string, AnimationInput>): Library
+```
+
+Builds a library of named animations in code. The result is what
+[createMotion](/gameface-motion/api/create-motion/) takes as its `library` option.
+
+## Parameters
+
+| Parameter | Type | Description |
+|---|---|---|
+| `animations` | `Record<string, AnimationInput>` | The animations by name. Each has a `duration`, `tracks`, and optionally `ease`, `repeat` and `alternate`. The [shorthand](/gameface-motion/concepts/animations/#the-shorthand) works. |
+
+## Returns
+
+A `Library`: `{ schemaVersion: 1, animations }`, with every animation in the full format.
+
+## What it does for you
+
+- Adds the `schemaVersion`.
+- Expands the shorthand into full keyframes, the same way as
+  [expandAnimation](/gameface-motion/api/functions/expand-animation/).
+- Warns in the console about mistakes that would otherwise fail silently: a property name it
+  doesn't know (often a typo, such as `opactiy`), an `x` or `y` value that isn't a length, or a
+  `rotate` value that isn't an angle.
+
+The result is plain data, so `JSON.stringify(library)` gives you a valid `animations.json` file.
+
+## Example
+
+```ts
+// animations.ts
+import { defineLibrary } from 'gameface-motion';
+
+export const library = defineLibrary({
+    'fade-in':  { duration: 200, tracks: { opacity: [0, 1] } },
+    'slide-up': { duration: 300, ease: 'outCubic', tracks: { y: ['40px', '0px'], opacity: [0, 1] } },
+    'shake':    { duration: 400, tracks: { x: ['0px', '-6px', '6px', '-6px', '0px'] } },
+});
+```
+
+## One library or several
+
+You can call it as many times as you like, for example once per screen, and combine libraries with
+the spread operator:
+
+```ts
+export const hudLibrary = defineLibrary({
+    ...shared.animations,
+    'damage-flash': { duration: 150, tracks: { opacity: [1, 0.3, 1] } },
+});
+```
+
+## See also
+
+- [Writing animations](/gameface-motion/concepts/animations/)
+- [Getting to know Gameface Motion](/gameface-motion/getting-started/getting-to-know/)

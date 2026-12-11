@@ -1,0 +1,39 @@
+---
+title: 'motion.stop()'
+sidebar:
+    label: 'stop()'
+    order: 3
+---
+
+```ts
+motion.stop(el: HTMLElement): void
+```
+
+Stops every animation playing on the element and leaves it where it is: the element keeps the
+values it had at that moment.
+
+## Parameters
+
+| Parameter | Type | Description |
+|---|---|---|
+| `el` | `HTMLElement` | The element to stop. |
+
+## Example
+
+```ts
+const bar = document.querySelector<HTMLElement>('.charge-bar')!;
+
+const charged = motion.play(bar, 'charge-up');
+input.onRelease(() => motion.stop(bar));   // the bar stays as full as it got
+
+if (!(await charged)) console.log('released early');
+```
+
+## Good to know
+
+- The promises of the stopped animations resolve to `false`.
+- If one animation was playing on several elements, only this element stops; the others go on.
+- The values stay on the element. To remove them, use
+  [clearMotion](/gameface-motion/api/motion/clear-motion/), or play something new.
+- It doesn't stop a [timeline](/gameface-motion/api/timeline/) the element is part of; use the
+  timeline's own `stop()`.

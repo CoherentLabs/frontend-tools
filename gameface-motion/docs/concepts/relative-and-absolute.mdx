@@ -1,0 +1,181 @@
+---
+title: Relative and absolute values
+sidebar:
+    order: 6
+---
+
+import MotionDiagram from '@components/MotionDiagram.astro';
+import MotionPreview from '@components/MotionPreview.astro';
+
+:::note[What you need]
+Nothing for most elements: relative values are simply how every animation works. Only if an
+element has a `transform` in its CSS do you describe it in the `base` section of the motion data.
+:::
+
+When an animation moves, rotates or scales an element, its values are **relative** by default:
+they are added on top of what the element already has. A `rotate` track from `0deg` to `10deg`
+turns every element 10° further than it already is, and a `scale` of `1.5` makes it one and a half
+times its own size. This is what lets one animation work on many elements: a "pop" or a "wobble"
+looks right on a straight card and on a card that is tilted for decoration.
+
+Opacity, colours and every other CSS property work differently. Their values are always the final
+values: `opacity: [0, 1]` ends at an opacity of 1, whatever the element had before.
+
+A rotation or scale can also be made **absolute**, when the animation should end at an exact angle
+or size instead of adding to the element's own one. The difference on a card tilted by -12°:
+
+<MotionDiagram kind="relative" />
+
+The rest of this page explains how the library knows the element's own transform (the **base**),
+and [when to use absolute values](#absolute-values-when-the-end-value-is-what-matters).
+
+## The base: keeping the element's own transform
+
+While an animation moves, rotates or scales an element, the library writes the element's whole
+`transform` style. That replaces any `transform` the element gets from your CSS, so if a card is
+tilted in CSS, the tilt disappears as soon as an animation starts to move, rotate or scale it.
+
+To keep it, repeat the element's CSS transform in the **base** section of the motion data, by the
+element's `data-gf-id`. The library then puts the base into every transform it writes, and the
+animation's values are added on top of it.
+
+**The rule: if an element has a `transform` in its CSS, and any animation moves, rotates or scales
+that element, repeat the CSS transform in `base`.** Note that the animated property doesn't have to
+be the one your CSS sets: a card rotated in CSS also loses its tilt when an animation only moves it
+with `y`, because the whole transform is replaced.
+
+Here is the example used in the preview below. The cards are tilted in CSS, and only the second
+one has a base:
+
+```css
+.card {
+    transform: rotate(-12deg);
+}
+```
+
+```html
+<div class="card" data-gf-id="card-plain">★</div>
+<div class="card" data-gf-id="card-based">★</div>
+```
+
+```ts
+import { createMotion, defineLibrary, defineMotion } from 'gameface-motion';
+
+const library = defineLibrary({
+    pop: { duration: 500, tracks: { scale: [1, 1.2, 1] } },
+    hop: { duration: 500, tracks: { y: ['0px', '-16px', '0px'] } },
+});
+
+const data = defineMotion({
+    base: {
+        'card-based': { rotate: '-12deg' },   // the same rotation as in the CSS
+    },
+});
+
+const motion = createMotion({ root, library, data });
+const cards = Array.from(root.querySelectorAll<HTMLElement>('.card'));
+
+motion.play(cards, 'pop');
+```
+
+Press **Play pop** and then **Play hop**. The left card loses its tilt in both cases, even though
+`hop` only moves it up and down. The right card keeps its tilt, because the library puts the base
+into the transform it writes. The left card stays straight after the animation, because the library
+keeps the last values on the element; **Reset** calls `clearMotion()`, which removes them, and the
+CSS tilt comes back.
+
+<MotionPreview demo="base" />
+
+Keep the transform in your CSS as well, not only in the base. The base is used only in the
+transforms the library writes while it animates the element. Before the first animation, and after
+the library removes its values, the element shows its CSS. The CSS and the base should always
+describe the same transform.
+
+### When you need a base
+
+| The element… | Do you need a base? |
+|---|---|
+| has no `transform` in its CSS | No. This is the case for most elements. |
+| has a `transform` in its CSS, and an animation moves, rotates or scales it (any of `x`, `y`, `rotate`, `scale`) | Yes. Write the same values in the base and keep them in the CSS. |
+| has a `transform` in its CSS, but its animations only change opacity, colours or other properties | No. The library doesn't write `transform` when no animation moves, rotates or scales the element. |
+| is positioned with a `translate` in its CSS transform | The base can't contain a movement. Position the element with layout (`left`, `top`, margins) instead, so the translate isn't needed. |
+| has an `opacity` other than 1 in its CSS, and an animation starts from `'current'` opacity | Add `opacity` to the base, so `'current'` starts from the element's real opacity rather than from 1. |
+
+The base can contain these values:
+
+| Key | Value |
+|---|---|
+| `rotate`, `rotateZ`, `rotateX`, `rotateY` | an angle |
+| `scale`, `scaleX`, `scaleY` | a number |
+| `matrix`, `matrix3d` | a CSS `matrix(…)` or `matrix3d(…)` string, for a skew or perspective that can't be written with the keys above |
+| `opacity` | a number: the element's own opacity |
+
+While animating, the library builds the transform in a fixed order: first the animated movement
+(`x` and `y`), then the base in the order you wrote its keys, then the animated rotation, and
+finally the animated scale.
+
+## Absolute values: when the end value is what matters
+
+Sometimes an animation should end at a particular angle or size, whatever the element started
+with: "straighten this card", or "grow to full size". A relative animation can't express that. A
+relative turn of +12° straightens a card tilted by -12°, but the same animation turns a card tilted
+by 5° to 17°, so you would need a separate animation for every tilt.
+
+For these cases, mark the track as **absolute**. Its values then describe the rotation or scale the
+element should end with, and the library takes the base into account for you:
+
+```ts
+const library = defineLibrary({
+    tilt:       { duration: 300, tracks: { rotate: ['0deg', '10deg'] } },
+    straighten: { duration: 400, tracks: { rotate: { absolute: true, keyframes: ['current', '0deg'] } } },
+});
+
+const data = defineMotion({
+    base: {
+        'card-a': { rotate: '-12deg' },
+        'card-b': { rotate: '5deg' },
+        'card-c': { rotate: '20deg' },
+    },
+});
+```
+
+<MotionDiagram kind="absolute" />
+
+The relative `tilt` turns each card 10° further than its own tilt, so the three cards keep their
+different angles. The absolute `straighten` ends with all three cards straight, because it
+describes where the cards should end up rather than how far they should turn. Its first value,
+`'current'`, starts the animation from whatever angle the card shows at that moment. Try both on
+the cards below, which have the base above:
+
+<MotionPreview demo="absolute" />
+
+Absolute tracks also depend on the base: the library can only end a card at 0° if it knows the
+card's own angle. Without a base, the library treats the element as having no rotation or scale of
+its own.
+
+In a JSON file, you can write the same thing by putting `relative: false` on the first keyframe of
+the track:
+
+```json
+"rotate": [{ "at": 0, "from": "current", "relative": false }, { "at": 400, "to": "0deg" }]
+```
+
+### Which properties can be absolute
+
+Only rotation and scale have a base that can be taken into account, so only they can be absolute:
+
+| Property | How an absolute track works |
+|---|---|
+| `rotate` | The base angle is subtracted from the values, so the element ends at the angle you wrote. |
+| `scale`, `scaleX`, `scaleY` | The values are divided by the base scale, so the element ends at the size you wrote. |
+| `x`, `y` | Not needed: a base never contains a movement, so a move is the same either way. |
+| opacity, colours, other CSS | Always absolute already. |
+
+### When an absolute track plays as relative
+
+To end at an exact angle or size, the library has to be able to undo the base, and some bases
+can't be undone in a simple way. If an element's base contains a skew, a 3D rotation (`rotateX` or
+`rotateY`) or a `matrix`, an absolute track on that element plays as a relative one instead, and
+the library logs a warning in the console once. An absolute `rotate` also plays as relative when the
+base scales the element differently in width and height, because rotating such an element changes
+its shape.

@@ -1,0 +1,36 @@
+---
+title: 'motion.reverse()'
+sidebar:
+    label: 'reverse()'
+    order: 4
+---
+
+```ts
+motion.reverse(el: HTMLElement): void
+```
+
+Plays what is playing on the element backwards, starting from where it is now. Use it to undo an
+animation smoothly, for example when a button is released halfway through its press animation.
+
+## Parameters
+
+| Parameter | Type | Description |
+|---|---|---|
+| `el` | `HTMLElement` | The element whose animations to reverse. |
+
+## Example
+
+```ts
+const button = document.querySelector<HTMLElement>('.play-button')!;
+
+button.addEventListener('mousedown', () => motion.play(button, 'press'));
+button.addEventListener('mouseup', () => motion.reverse(button));
+```
+
+## Good to know
+
+- An animation that was started on a list of elements is reversed for all of them, not only for
+  this element.
+- It has no effect when nothing is playing on the element.
+- To reverse a hide when the element is shown again, you don't need this method:
+  [show](/gameface-motion/api/motion/show/) does it for you.

@@ -1,0 +1,48 @@
+---
+title: 'motion.destroy()'
+sidebar:
+    label: 'destroy()'
+    order: 42
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+```ts
+motion.destroy(): void
+```
+
+Does what [clearMotion](/gameface-motion/api/motion/clear-motion/) does, and also forgets the
+timelines and the [onEnd](/gameface-motion/api/motion/on-end/) listeners. Call it when the screen or
+component closes.
+
+## Example
+
+<Tabs syncKey="framework">
+<TabItem label="JavaScript">
+
+```ts
+function closePauseMenu() {
+    motion.destroy();
+    menu.remove();
+}
+```
+
+</TabItem>
+<TabItem label="SolidJS">
+
+```tsx
+const PauseMenu = () => {
+    let root!: HTMLDivElement;
+    const motion = createMotion({ root: () => root, library });
+    onCleanup(() => motion.destroy());
+
+    return <div ref={root} class="pause-menu">…</div>;
+};
+```
+
+</TabItem>
+</Tabs>
+
+## See also
+
+- [Cleanup and frameworks](/gameface-motion/concepts/cleanup/)
