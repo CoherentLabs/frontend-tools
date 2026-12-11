@@ -13,19 +13,21 @@ const REGISTRY_URL = 'https://github.com/CoherentLabs/Gameface-UI/releases/lates
 
 /**
  * Records what the template ships under `gameface-ui-components`, so gameface-cli
- * can tell what is installed. Versions come from the registry, not the template.
+ * can tell what is installed. Versions come from the registry, not the template,
+ * and each records the release it came from so gameface-cli can check it for edits.
  */
 async function writeComponentsMap(dest: string): Promise<number> {
   const res = await fetch(REGISTRY_URL)
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
 
   const registry = await res.json() as {
+    version: string
     entries: Record<string, { kind: string; name: string; version: string }>
   }
 
-  const components: Record<string, string> = {}
+  const components: Record<string, { version: string; release: string }> = {}
   for (const entry of Object.values(registry.entries)) {
-    if (entry.kind === 'component') components[entry.name] = entry.version
+    if (entry.kind === 'component') components[entry.name] = { version: entry.version, release: registry.version }
   }
 
   const pkgPath = join(dest, 'package.json')
