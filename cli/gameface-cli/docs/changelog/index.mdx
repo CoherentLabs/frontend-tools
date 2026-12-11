@@ -14,6 +14,8 @@ import { Badge } from '@astrojs/starlight/components'
 
 <Badge text="Feature" variant="success" size="small" /> `track` records each component at the newest release its files match, so an outdated component is no longer mistaken for an edited one.
 
+<Badge text="Fix" variant="danger" size="small" /> `update` no longer fails on a component that was removed from Gameface UI; it skips it, and `status` marks it as deprecated.
+
 ## 1.2.0
 
 <Badge text="Feature" variant="success" size="small" /> `--json` prints the result as a single JSON object, for scripts and tools. See [`--json`](/gameface-cli/getting-started/#--json).

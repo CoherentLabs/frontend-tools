@@ -51,9 +51,12 @@ export interface Registry {
   entries: Record<string, RegistryEntry>
 }
 
+/** `removed`: recorded in package.json, but no longer in Gameface UI. */
+export type SkipReason = 'up-to-date' | 'declined' | 'removed';
+
 export type Decision =
   | { status: 'install'; name: string; id: string; action: 'add' | 'update' }
-  | { status: 'skip';    name: string; reason: 'up-to-date' | 'declined' }
+  | { status: 'skip';    name: string; reason: SkipReason }
   | { status: 'error';   name: string; reason: 'unknown' }
 
 export const COMMANDS = ['add', 'update', 'status', 'track'] as const;
@@ -86,7 +89,7 @@ export type InstallResult = {
   release: string;
   /** Everything newly recorded in package.json: the roots and any dependency that was missing or older. */
   installed: { id: string; name: string; version: string; action: 'add' | 'update'; editsOverwritten?: true }[];
-  skipped: { name: string; reason: 'up-to-date' | 'declined' }[];
+  skipped: { name: string; reason: SkipReason }[];
   failed: { name: string; reason: 'unknown' }[];
   /** Files written this run, with the hash the registry gives for them. */
   files: { path: string; hash: string }[];
@@ -103,6 +106,8 @@ export type StatusResult = {
   components: { id: string; name: string; installed: string; latest: string; release: string | null; edited: boolean | null }[];
   /** Every component not installed yet, uncapped. */
   available: string[];
+  /** Components package.json records that are no longer in Gameface UI. */
+  removed: string[];
 };
 
 /** What `track` prints with --json. */
