@@ -110,3 +110,17 @@ Feature: Components record their release, and edits are visible
       When "gameface-cli track" is run in a terminal and "Record and update now" is chosen
       Then Scroll's files match the latest registry, with no question about edits
       And package.json records Scroll with its version and the registry's release
+
+  Rule: A component removed from Gameface UI is left alone, not failed
+
+    Scenario: update skips a component removed from Gameface UI
+      Given package.json records ImageBase, which the latest release no longer has
+      When "gameface-cli update --json" is run
+      Then ImageBase is under "skipped" with reason "removed"
+      And nothing is under "failed", and the exit code is 0
+
+    Scenario: status shows a component removed from Gameface UI
+      Given package.json records ImageBase, which the latest release no longer has
+      When "gameface-cli status" is run
+      Then ImageBase's row ends with "(deprecated)"
+      And with --json, "removed" lists ImageBase

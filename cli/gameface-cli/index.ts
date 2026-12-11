@@ -238,16 +238,25 @@ function editsOf(ctx: Context, rootId: string): { edited: string[]; unchecked: b
   return { edited, unchecked };
 }
 
+/**
+ * A name the registry doesn't have. If package.json records it, it was removed
+ * from Gameface UI: skipped, its files left alone. Otherwise it's a typo.
+ */
+function notInRegistry(ctx: Context, name: string): Decision {
+  if (findInstalledComponent(ctx.pkg.installedComponents, name)) {
+    ui.log.info(`${name} is deprecated. Its files are left as they are.`);
+    return { status: 'skip', name, reason: 'removed' };
+  }
+
+  ui.log.error(`${name} is not a valid component.`);
+  return { status: 'error', name, reason: 'unknown' };
+}
+
 async function decideAdd(ctx: Context, name: string): Promise<Decision> {
   const { entries, pkg: { installedComponents } } = ctx;
 
   const id = findComponentId(name, entries);
-
-  // Invalid component
-  if (!id) {
-    ui.log.error(`${name} is not a valid component.`);
-    return { status: 'error', name, reason: 'unknown' };
-  }
+  if (!id) return notInRegistry(ctx, name);
 
   const installedName = findInstalledComponent(installedComponents, name);
   // Not installed -> Add
@@ -285,11 +294,7 @@ async function decideUpdate(ctx: Context, name: string): Promise<Decision> {
   const { entries, pkg: { installedComponents } } = ctx;
 
   const id = findComponentId(name, entries);
-
-  if (!id) {
-    ui.log.error(`${name} is not a valid component.`);
-    return { status: 'error', name, reason: 'unknown' };
-  }
+  if (!id) return notInRegistry(ctx, name);
 
   // Check if the component is missing from the installed components
   const installedName = findInstalledComponent(installedComponents, name)
@@ -557,6 +562,7 @@ function handleStatus(ctx: Context): Outcome {
     // Sorted so the list is stable between runs — an entry appearing or
     // disappearing then actually means something.
     available: available.map(c => c.name).sort(),
+    removed: [],
   };
 
   if (localComponents.length === 0) {
@@ -576,9 +582,16 @@ function handleStatus(ctx: Context): Outcome {
     const { version: localVersion, release } = recordOf(installedComponents[id]);
     const componentId = findComponentId(id, entries);
 
-    const entry = componentId ? entries[componentId] : undefined;
-    // Not in the registry, or a lib (no version to compare): skip
-    if (!componentId || !entry || entry.kind === 'lib') continue;
+    // Recorded, but no longer in Gameface UI: nothing to update it to
+    if (!componentId) {
+      result.removed.push(id);
+      componentStatus.push(`${id.padEnd(nameWidth)} v${localVersion} (deprecated)`);
+      continue;
+    }
+
+    const entry = entries[componentId];
+    // A lib (no version to compare): skip
+    if (entry.kind === 'lib') continue;
 
     const componentName = entry.name;
     const remoteVersion = entry.version;
@@ -596,6 +609,7 @@ function handleStatus(ctx: Context): Outcome {
     result.components.push({ id: componentId, name: componentName, installed: localVersion, latest: remoteVersion, release, edited });
   }
 
+  result.removed.sort();
   ui.note(componentStatus.join('\n'), 'Installed Components');
 
   if (available.length > 0) {

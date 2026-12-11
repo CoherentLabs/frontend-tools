@@ -256,4 +256,27 @@ describe('Components record their release, and edits are visible', () => {
       expect(readInstalled(dir)!.Scroll).toEqual({ version: '1.0.2', release: TRACK_OLD });
     });
   });
+
+  describe('A component removed from Gameface UI is left alone, not failed', () => {
+    test('update skips a component removed from Gameface UI', async () => {
+      const dir = project({ installed: { ImageBase: '1.0.0' } });
+
+      const { code, stdout } = await run(dir, 'update', '--json');
+
+      const json = parseJson(stdout);
+      expect(code).toBe(0);
+      expect(json.skipped).toContainEqual({ name: 'ImageBase', reason: 'removed' });
+      expect(json.failed).toEqual([]);
+    });
+
+    test('status shows a component removed from Gameface UI', async () => {
+      const dir = project({ installed: { ImageBase: '1.0.0' } });
+
+      const { stdout } = await run(dir, 'status');
+      const { stdout: jsonOut } = await run(dir, 'status', '--json');
+
+      expect(statusRow(stdout, 'ImageBase')).toMatch(/\(deprecated\)$/);
+      expect(parseJson(jsonOut).removed).toEqual(['ImageBase']);
+    });
+  });
 });
