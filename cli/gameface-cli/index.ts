@@ -272,13 +272,20 @@ async function decideAdd(ctx: Context, name: string): Promise<Decision> {
   }
 
   if (!ctx.yes) {
-    const hasEdits = editsOf(ctx, id).edited.length > 0;
+    const { edited, unchecked } = editsOf(ctx, id);
+    const hasEdits = edited.length > 0;
+
+    let message = `${name} is installed at v${currVer}. Update to v${remoteVer}?`;
+    if (hasEdits) {
+      message = `${name} is installed at v${currVer} and has local edits. Update to v${remoteVer} and overwrite them?`;
+    } else if (unchecked) {
+      message = `${name} is installed at v${currVer}, and its edits can't be checked. Update to v${remoteVer}?`;
+    }
+
     const shouldUpdate = await confirm({
-      message: hasEdits
-        ? `${name} is installed at v${currVer} and has local edits. Update to v${remoteVer} and overwrite them?`
-        : `${name} is installed at v${currVer}. Update to v${remoteVer}?`,
-      // Overwriting edits is never the default
-      initialValue: !hasEdits,
+      message,
+      // Overwriting edits, or edits that can't be checked, is never the default
+      initialValue: !(hasEdits || unchecked),
     });
 
     if (isCancel(shouldUpdate) || !shouldUpdate) {
