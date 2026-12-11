@@ -139,6 +139,12 @@
                         button.setAttribute('fill', `rgb(${color},${color},${color})`);
                     },
                 });
+
+                gamepad.on({
+                    actions: [index],
+                    type: 'lift',
+                    callback: () => button.setAttribute('fill', '#A9A8A9'),
+                });
             });
 
             gamepad.on({
@@ -155,18 +161,6 @@
                 },
             });
 
-            const loop = () => {
-                const gamepads = navigator.getGamepads();
-
-                gamepads[0].buttons.forEach((button, index) => {
-                    if (button.pressed) return;
-                    buttons[index].setAttribute('fill', '#A9A8A9');
-                });
-
-                requestAnimationFrame(loop);
-            };
-
-            loop();
         </script>
     </body>
 </html>

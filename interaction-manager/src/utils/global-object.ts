@@ -146,7 +146,7 @@ class IM {
      * @param {Function | string} callback - The callback to add
      * @param {Object} errorContext - Context information for error messages
      * @param {string} errorContext.identifier - String identifying the keys/actions (e.g., "Keys: [A, B]")
-     * @param {string} errorContext.type - The type of action (press, hold, lift)
+     * @param {string} errorContext.type - The type of action (press, hold or lift)
      */
     addCallbackToEntry(functionEntry: KeyboardFunction | GamepadFunction, callback: Function | string, errorContext: ErrorContext) {
         if (this.hasDuplicateCallback(functionEntry, callback)) {

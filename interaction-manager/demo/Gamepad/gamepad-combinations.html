@@ -133,8 +133,10 @@
                 buttons.push(element);
             }
 
+            // One random color when R1 + L1 go down
             gamepad.on({
                 actions: ['playstation.r1', 'playstation.l1'],
+                type: 'press',
                 callback: () => {
                     const r = Math.floor(Math.random() * 255);
                     const g = Math.floor(Math.random() * 255);
@@ -146,8 +148,10 @@
                 },
             });
 
+            // Back to grey once both R1 and L1 are let go
             gamepad.on({
-                actions: ['playstation.d-pad-left', 'playstation.l3'],
+                actions: ['playstation.r1', 'playstation.l1'],
+                type: 'lift',
                 callback: () => {
                     buttons.forEach((button) => {
                         button.setAttribute('fill', '#A9A8A9');
