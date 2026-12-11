@@ -144,9 +144,10 @@ class Gamepad {
             if (!gamepads.some(gamepad => gamepad)) return this.handleButtons([]);
 
             gamepads.forEach((gamepad) => {
-                if (!gamepad) return;
+                // A button callback can disable the gamepad mid-poll, so check again before the joysticks
+                if (!gamepad || !this._gamepadEnabled) return;
                 this.handleButtons(gamepad.buttons);
-                this.handleJoysticks(gamepad.axes);
+                if (this._gamepadEnabled) this.handleJoysticks(gamepad.axes);
             });
         }, this._pollingInterval);
     }
@@ -159,35 +160,43 @@ class Gamepad {
      * Fires every pending release and forgets the held buttons, as if all of them were let go
      */
     private endHolds() {
-        const pendingReleases = this._pendingReleases;
-        this._pendingReleases = new Map();
         this._heldLastPoll = new Set();
 
-        pendingReleases.forEach((heldButtons, releaseAction) => this.executeCallbacks(releaseAction, heldButtons));
+        // Each release is taken out before it runs, so one that throws doesn't stop the rest. The first error is rethrown at the end
+        let hasError = false;
+        let firstError: unknown;
+        this._pendingReleases.forEach((heldButtons, releaseAction) => {
+            this._pendingReleases.delete(releaseAction);
+            try {
+                this.executeCallbacks(releaseAction, heldButtons);
+            } catch (error) {
+                if (hasError) return;
+                hasError = true;
+                firstError = error;
+            }
+        });
+
+        if (hasError) throw firstError;
     }
 
     private handleButtons(buttons: readonly GamepadButton[]) {
-        const pressedButtons = buttons.reduce<{
-          buttonIndexes: number[];
-          buttons: GamepadButton[];
-        }>(
-            (acc, el, index) => {
-                if (el.pressed) {
-                    acc.buttonIndexes.push(index);
-                    acc.buttons.push(el);
-                }
-                return acc;
-            },
-            { buttonIndexes: [], buttons: [] }
-        );
+        const pressedButtonIndexes = buttons.reduce<number[]>((acc, button, index) => {
+            if (button.pressed) acc.push(index);
+            return acc;
+        }, []);
 
-        const gamepadActions = IM.getGamepadActions(pressedButtons.buttonIndexes, false);
+        const gamepadActions = IM.getGamepadActions(pressedButtonIndexes, false);
+
+        // Recorded before any callback runs: a press callback that throws then doesn't fire again on the next poll,
+        // and a callback that disables the gamepad still gets to clear it
+        const heldLastPoll = this._heldLastPoll;
+        this._heldLastPoll = new Set(gamepadActions);
 
         // A callback can disable the gamepad mid-poll. Disabling already fired the pending releases, so skip the rest of the poll
         this._pendingReleases.forEach((heldButtons, releaseAction) => {
             if (!this._gamepadEnabled) return;
 
-            const isAnyButtonHeld = releaseAction.actions.some(action => pressedButtons.buttonIndexes.includes(action as number));
+            const isAnyButtonHeld = releaseAction.actions.some(action => pressedButtonIndexes.includes(action as number));
             if (isAnyButtonHeld) return;
 
             this._pendingReleases.delete(releaseAction);
@@ -197,19 +206,20 @@ class Gamepad {
         gamepadActions.forEach((gamepadAction) => {
             if (!this._gamepadEnabled) return;
 
+            // Only the combination's own buttons, in the order they were registered
+            const actionButtons = gamepadAction.actions.map(action => buttons[action as number]);
+
             switch (gamepadAction.type) {
                 case 'press':
-                    if (!this._heldLastPoll.has(gamepadAction)) this.executeCallbacks(gamepadAction, pressedButtons.buttons);
+                    if (!heldLastPoll.has(gamepadAction)) this.executeCallbacks(gamepadAction, actionButtons);
                     break;
                 case 'release':
-                    this._pendingReleases.set(gamepadAction, pressedButtons.buttons);
+                    this._pendingReleases.set(gamepadAction, actionButtons);
                     break;
                 default:
-                    this.executeCallbacks(gamepadAction, pressedButtons.buttons);
+                    this.executeCallbacks(gamepadAction, actionButtons);
             }
         });
-
-        if (this._gamepadEnabled) this._heldLastPoll = new Set(gamepadActions);
     }
 
     /* eslint-disable max-lines-per-function */

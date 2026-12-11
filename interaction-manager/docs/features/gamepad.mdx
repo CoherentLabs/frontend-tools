@@ -144,7 +144,7 @@ The type of action to execute.
 
 - `press` triggers the action once when the buttons go down. Holding them doesn't trigger it again, and letting them go doesn't trigger it.
 - `hold` triggers the action constantly until you let go of the buttons.
-- `release` triggers the action once when the last button of the combination is let go. It only triggers after the whole combination has been held, and letting go of only some of its buttons doesn't trigger it. The callback receives the buttons that were held. It also triggers if the gamepad is disabled or disconnected while the combination is held.
+- `release` triggers the action once when the last button of the combination is let go. It only triggers after the whole combination has been held, and letting go of only some of its buttons doesn't trigger it. The callback receives the combination's buttons. It also triggers if the gamepad is disabled or disconnected while the combination is held.
 
 The default value for type is `hold`.
 
@@ -162,7 +162,7 @@ gamepad.on({
 });
 ```
 
-:::note[4.0.0 Breaking Change]
+:::note[Changed in 3.2.0]
 `press` now fires when the buttons go down. To react when they are let go, use `release`. It fires when the last button of the combination is let go, while the old `press` fired on the first released button.
 :::
 
@@ -194,7 +194,7 @@ gamepad.on({
 });
 ```
 
-If you are using an action for buttons, you can get the [GamepadButton](https://developer.mozilla.org/en-US/docs/Web/API/GamepadButton) objects for each button that is pressed. If you are using a joystick action, you can get the x and y coordinates of the joystick.
+If you are using an action for buttons, you can get the [GamepadButton](https://developer.mozilla.org/en-US/docs/Web/API/GamepadButton) objects for the buttons of the combination, in the order they are listed in `actions`. If you are using a joystick action, you can get the x and y coordinates of the joystick.
 
 If you already have a registered action you can use it instead of a function:
 
