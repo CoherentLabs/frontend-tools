@@ -199,7 +199,7 @@ npx gameface-cli update Dropdown --json
 | Field | Type | Description |
 | --- | --- | --- |
 | `installed` | `{ id, name, version, action, editsOverwritten? }[]` | Components recorded in `package.json`, dependencies included. `action` is `add` or `update`. `editsOverwritten: true` when the run overwrote local edits in it. |
-| `skipped` | `{ name, reason }[]` | Components left alone. `reason` is `up-to-date`, or `removed` when Gameface UI no longer has it. |
+| `skipped` | `{ name, reason }[]` | Components left alone. `reason` is `up-to-date`, or `deprecated` when Gameface UI no longer has it. |
 | `failed` | `{ name, reason }[]` | Names not found in the library. `reason` is `unknown`. Exit code is `1`, but `ok` stays `true`. |
 | `files` | `{ path, hash }[]` | Files written, with their registry hash. |
 | `npm.needed` | `string[]` | Packages the components need that are not installed yet. |
@@ -233,7 +233,7 @@ npx gameface-cli status --json
 | --- | --- | --- |
 | `components` | `{ id, name, installed, latest, release, edited }[]` | Installed components with their recorded and latest versions. `release` is the release it was installed from, `null` if not recorded. `edited` is `true`, `false`, or `null` when that can't be checked. |
 | `available` | `string[]` | Components not installed yet. |
-| `removed` | `string[]` | Recorded components that Gameface UI no longer has. |
+| `deprecated` | `string[]` | Recorded components that Gameface UI no longer has. |
 
 ```json
 {
@@ -242,7 +242,7 @@ npx gameface-cli status --json
   "release": "3.2.0",
   "components": [{ "id": "Basic/Dropdown", "name": "Dropdown", "installed": "1.0.0", "latest": "1.1.0", "release": "3.1.0", "edited": true }],
   "available": ["Checkbox", "Slider"],
-  "removed": []
+  "deprecated": []
 }
 ```
 

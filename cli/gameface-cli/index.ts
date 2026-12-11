@@ -245,7 +245,7 @@ function editsOf(ctx: Context, rootId: string): { edited: string[]; unchecked: b
 function notInRegistry(ctx: Context, name: string): Decision {
   if (findInstalledComponent(ctx.pkg.installedComponents, name)) {
     ui.log.info(`${name} is deprecated. Its files are left as they are.`);
-    return { status: 'skip', name, reason: 'removed' };
+    return { status: 'skip', name, reason: 'deprecated' };
   }
 
   ui.log.error(`${name} is not a valid component.`);
@@ -534,7 +534,7 @@ async function resolve(ctx: Context, rootIds: string[], edited: Set<string>): Pr
     );
   }
 
-  const result ={ installed, files: written, npm };
+  const result = { installed, files: written, npm };
   if (written.length === 0) return result;
 
   const writtenPaths = written.map(f => f.path);
@@ -562,7 +562,7 @@ function handleStatus(ctx: Context): Outcome {
     // Sorted so the list is stable between runs — an entry appearing or
     // disappearing then actually means something.
     available: available.map(c => c.name).sort(),
-    removed: [],
+    deprecated: [],
   };
 
   if (localComponents.length === 0) {
@@ -584,7 +584,7 @@ function handleStatus(ctx: Context): Outcome {
 
     // Recorded, but no longer in Gameface UI: nothing to update it to
     if (!componentId) {
-      result.removed.push(id);
+      result.deprecated.push(id);
       componentStatus.push(`${id.padEnd(nameWidth)} v${localVersion} (deprecated)`);
       continue;
     }
@@ -609,7 +609,7 @@ function handleStatus(ctx: Context): Outcome {
     result.components.push({ id: componentId, name: componentName, installed: localVersion, latest: remoteVersion, release, edited });
   }
 
-  result.removed.sort();
+  result.deprecated.sort();
   ui.note(componentStatus.join('\n'), 'Installed Components');
 
   if (available.length > 0) {

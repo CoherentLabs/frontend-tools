@@ -6,6 +6,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
+import { expect } from 'vitest';
 
 const CLI_PATH = fileURLToPath(new URL('../dist/index.js', import.meta.url));
 
@@ -168,6 +169,23 @@ export function removeProject(dir: string) {
 export function readInstalled(dir: string): Record<string, Recorded> | undefined {
   const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf-8'));
   return pkg['gameface-ui-components'];
+}
+
+/**
+ * The whole of stdout must be one JSON object — any clack line, help text or
+ * second object around it makes JSON.parse throw.
+ */
+export function parseJson(stdout: string): any {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    throw new Error(`stdout is not a single JSON value:\n${stdout}`);
+  }
+  expect(parsed).toBeTypeOf('object');
+  expect(parsed).not.toBeNull();
+  expect(Array.isArray(parsed)).toBe(false);
+  return parsed;
 }
 
 /** Puts files on disk at their registry paths, as an existing project would have them. */
