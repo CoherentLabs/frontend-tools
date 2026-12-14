@@ -100,6 +100,27 @@ describe('Timeline', () => {
         assert.deepStrictEqual(xs, [20, 10, 0]);
     });
 
+    it('Should hold the first frame on staggered children that have not started', async () => {
+        const result = await gf.executeScript(() => {
+            const read = (t) => {
+                motion.seek({ timeline: 'stagger-hold' }, t);
+                const dots = el('g1').children;
+                const out = [];
+                for (let i = 0; i < dots.length; i++) {
+                    const w = gamefaceMotion.getWriter(dots[i]);
+                    // What is on the element, not only what the writer composed.
+                    out.push([Math.round(w.current('y').num), Math.round(w.current('opacity').num * 10) / 10, dots[i].style.transform.indexOf('20px') >= 0]);
+                }
+                return out;
+            };
+            return { atZero: read(0), mid: read(250), back: read(0) };
+        });
+
+        assert.deepStrictEqual(result.atZero, [[20, 0, true], [20, 0, true], [20, 0, true]]);
+        assert.deepStrictEqual(result.mid.slice(1), [[17, 0.2, false], [20, 0, true]]);
+        assert.deepStrictEqual(result.back, result.atZero);
+    });
+
     it('Should play only the trimmed range and hold the value at the cut', async () => {
         const result = await gf.executeScript(() => {
             const tl = motion.timeline('trim-end');

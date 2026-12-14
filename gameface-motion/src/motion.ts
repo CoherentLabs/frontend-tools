@@ -6,11 +6,11 @@ import { resolveEase } from './easing';
 import { createTimelineRunner, trimRange, type RunnerClip, type RunnerDef, type TimelineContext, type TimelineRunner } from './timeline';
 import type {
     AnimateDef, AnimateHandle, AnimateOptions, AnimateTargets, AnimationDef, AnimationInput, ElementId, ElementSlots,
-    KeyframeValue, Motion, MotionData, MotionOptions, PlayEntry, PropName, SeekTarget, SlotEntryObject, SlotName,
+    KeyframeValue, Library, Motion, MotionData, MotionOptions, PlayEntry, PropName, SeekTarget, SlotEntryObject, SlotName,
     TimelineBuilder, TimelineDef, TimelineTarget, TrackInput,
 } from './types';
 import { channelChanged, createChannel, type Channel } from './write-layer/channel';
-import { getWriter, type ElementWriter } from './write-layer/element-writer';
+import { getWriter, peekWriter, type ElementWriter } from './write-layer/element-writer';
 import { flush } from './write-layer/scheduler';
 
 type PlayKind = SlotName | 'custom' | 'state' | 'play' | 'preview' | 'animate';
@@ -78,8 +78,9 @@ function deferred(): { promise: Promise<boolean>; settle: (completed: boolean) =
  * Create it after the root is mounted and call `destroy()` on unmount.
  */
 export function createMotion(options: MotionOptions): Motion {
-    const { library } = options;
-    const data = options.data ?? EMPTY_DATA;
+    // JSON imports are typed wide (LibraryJson / MotionDataJson); their contents are the same formats.
+    const library = options.library as Library;
+    const data = (options.data ?? EMPTY_DATA) as MotionData;
     const getRoot = (): HTMLElement | null => (typeof options.root === 'function' ? options.root() : options.root) ?? null;
     const resolve = (id: ElementId): HTMLElement[] => {
         const root = getRoot();
@@ -558,10 +559,10 @@ export function createMotion(options: MotionOptions): Motion {
     }
 
     /** `motion.animate`: a one-off animation, through the same channels and write layer. */
-    function animateEls(targets: AnimateTargets, a: Record<PropName, TrackInput> | AnimateDef, b?: AnimateOptions): AnimateHandle {
+    function animateEls(targets: AnimateTargets, a: Partial<Record<PropName, TrackInput>> | AnimateDef, b?: AnimateOptions): AnimateHandle {
         const opts: AnimateDef = 'tracks' in a && typeof a.tracks === 'object' && !Array.isArray(a.tracks)
             ? (a as AnimateDef)
-            : { ...(b ?? {}), tracks: a as Record<PropName, TrackInput> };
+            : { ...(b ?? {}), tracks: a as Partial<Record<PropName, TrackInput>> };
         const def = toAnimationDef({
             duration: opts.duration ?? 300, ease: opts.ease ?? 'outQuad',
             repeat: opts.repeat, alternate: opts.alternate, tracks: opts.tracks,
@@ -716,7 +717,8 @@ export function createMotion(options: MotionOptions): Motion {
             for (const pb of playbacksOf(el)) pb.els = pb.els.filter((e) => e !== el);
             previews.delete(el);
             locks.delete(el);
-            getWriter(el).dispose();
+            // Elements that never animated have no writer: don't create one just to dispose it.
+            peekWriter(el)?.dispose();
         },
         clearMotion,
         destroy() {
@@ -734,9 +736,9 @@ let shared: Motion | null = null;
  * A one-off animation without a motion instance: `animate(panel, { y: ['20px', 0], opacity: [0, 1] },
  * { duration: 300 })`. Plays through the same write layer as everything else.
  */
-export function animate(targets: AnimateTargets, tracks: Record<PropName, TrackInput>, options?: AnimateOptions): AnimateHandle;
+export function animate(targets: AnimateTargets, tracks: Partial<Record<PropName, TrackInput>>, options?: AnimateOptions): AnimateHandle;
 export function animate(targets: AnimateTargets, def: AnimateDef): AnimateHandle;
-export function animate(targets: AnimateTargets, a: Record<PropName, TrackInput> | AnimateDef, b?: AnimateOptions): AnimateHandle {
+export function animate(targets: AnimateTargets, a: Partial<Record<PropName, TrackInput>> | AnimateDef, b?: AnimateOptions): AnimateHandle {
     shared ??= createMotion({ root: () => document.body, library: { schemaVersion: 1, animations: {} } });
     return (shared.animate as (t: AnimateTargets, a: unknown, b?: AnimateOptions) => AnimateHandle)(targets, a, b);
 }

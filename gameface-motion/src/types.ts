@@ -52,7 +52,7 @@ export interface AnimationDef {
     ease?: string;
     repeat?: number | 'infinite';
     alternate?: boolean;
-    tracks: Record<PropName, Track>;
+    tracks: Partial<Record<PropName, Track>>;
 }
 
 /**
@@ -70,7 +70,7 @@ export interface AnimationInput {
     ease?: string;
     repeat?: number | 'infinite';
     alternate?: boolean;
-    tracks: Record<PropName, TrackInput>;
+    tracks: Partial<Record<PropName, TrackInput>>;
 }
 
 /** The animation library (`defineLibrary`). */
@@ -266,7 +266,7 @@ export interface AnimateOptions {
 
 /** `animate()` in one object: the tracks and the options together. */
 export interface AnimateDef extends AnimateOptions {
-    tracks: Record<PropName, TrackInput>;
+    tracks: Partial<Record<PropName, TrackInput>>;
 }
 
 /**
@@ -300,7 +300,7 @@ export interface Motion {
     /** A library name, an entry with overrides, a timeline, or an inline animation (shorthand allowed). */
     play(el: HTMLElement | HTMLElement[], anim: PlayEntry | PlayEntry[]): Promise<boolean>;
     /** A one-off animation on these elements, cleared with this instance (`clearMotion`). */
-    animate(targets: AnimateTargets, tracks: Record<PropName, TrackInput>, options?: AnimateOptions): AnimateHandle;
+    animate(targets: AnimateTargets, tracks: Partial<Record<PropName, TrackInput>>, options?: AnimateOptions): AnimateHandle;
     animate(targets: AnimateTargets, def: AnimateDef): AnimateHandle;
     /** A timeline written in code. */
     createTimeline(): TimelineBuilder;
@@ -332,12 +332,27 @@ export interface Motion {
     destroy(): void;
 }
 
+/**
+ * A library as TypeScript types a JSON import of it (`import library from './animations.json'`):
+ * numbers and strings come in wide (`schemaVersion: number`, `hold: string`), so it can't match
+ * `Library`. `createMotion` takes it as it is.
+ */
+export interface LibraryJson {
+    schemaVersion: number;
+    animations: Record<string, object>;
+}
+
+/** Motion data as TypeScript types a JSON import of it. See `LibraryJson`. */
+export interface MotionDataJson {
+    schemaVersion: number;
+}
+
 export interface MotionOptions {
     /** The screen or component root, or a getter for it (Solid refs are set after mount). */
     root: HTMLElement | (() => HTMLElement);
     /** Slots, states, timelines. Leave it out for a screen that only plays animations. */
-    data?: MotionData;
-    library: Library;
+    data?: MotionData | MotionDataJson;
+    library: Library | LibraryJson;
     /**
      * Finds the elements of an id. Default: `[data-gf-id]` / `[data-gf-iid]` inside the root.
      * Pass your own to include elements outside the root, such as portal containers.

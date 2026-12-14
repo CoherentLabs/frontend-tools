@@ -29,6 +29,11 @@ Feature: Timelines
     When it is seeked partway
     Then each child is behind the one before it
 
+  Scenario: Should hold the first frame on staggered children that have not started
+    Given a staggered clip that holds before it starts
+    When the timeline is seeked to before the last child starts, and back to 0
+    Then each child that hasn't started shows the clip's first frame on the element
+
   Scenario: Should play only the trimmed range and hold the value at the cut
     Given a clip trimmed to its first 100 ms
     Then the timeline lasts 100 ms and holds the value at the cut

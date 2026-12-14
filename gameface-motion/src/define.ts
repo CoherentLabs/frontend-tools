@@ -34,8 +34,12 @@ const canBeAbsolute = (prop: PropName): boolean => prop === 'rotate' || isScaleP
 
 const cache = new WeakMap<object, { duration: number; prop: string; track: NormalizedTrack }>();
 
+/** What a property left out of `tracks` (or set to undefined) normalizes to: nothing to animate. */
+const EMPTY_TRACK: NormalizedTrack = Object.freeze({ keyframes: Object.freeze([]) as unknown as NormalizedTrack['keyframes'], absolute: false });
+
 /** Reads one track in any of its forms (full keyframes, shorthand, `{ absolute, keyframes }`). */
-export function normalizeTrack(prop: PropName, track: Track | TrackInput, duration: number): NormalizedTrack {
+export function normalizeTrack(prop: PropName, track: Track | TrackInput | undefined, duration: number): NormalizedTrack {
+    if (!track) return EMPTY_TRACK;
     const hit = cache.get(track);
     if (hit && hit.duration === duration && hit.prop === prop) return hit.track;
 
@@ -54,6 +58,7 @@ export function normalizeTrack(prop: PropName, track: Track | TrackInput, durati
 export function expandAnimation(input: AnimationInput | AnimationDef): AnimationDef {
     const tracks: Record<string, Track> = {};
     for (const prop of Object.keys(input.tracks)) {
+        if (!input.tracks[prop]) continue;
         const { keyframes, absolute } = normalizeTrack(prop, input.tracks[prop], input.duration);
         tracks[prop] = absolute ? { absolute: true, keyframes } : keyframes;
     }

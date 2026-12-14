@@ -14,7 +14,8 @@ interface TypedTransform {
     value: CSSTransformValue;
     rotateAt: number;
     scaleAt: number;
-    /** The translate's y as last written, and both units (see `writeTranslate`). */
+    /** The translate as last written (see `writeTranslate`). */
+    x: number;
     y: number;
     xUnit: string;
     yUnit: string;
@@ -370,7 +371,7 @@ function buildTransform(parts: BaseTransform['parts']): TypedTransform | null {
         const rotate = new CSSRotate(new CSSUnitValue(0, 'deg'));
         const scale = new CSSScale(1, 1);
         const value = new CSSTransformValue([translate, ...baseComponents, rotate, scale]);
-        return { value, rotateAt: 1 + baseComponents.length, scaleAt: 2 + baseComponents.length, y: 0, xUnit: 'px', yUnit: 'px' };
+        return { value, rotateAt: 1 + baseComponents.length, scaleAt: 2 + baseComponents.length, x: 0, y: 0, xUnit: 'px', yUnit: 'px' };
     } catch {
         return null;
     }
@@ -439,11 +440,11 @@ function transformString(x: number, xUnit: string, y: number, yUnit: string, bas
  * in place, and a change of y (or a unit) puts in a new component.
  */
 function writeTranslate(t: TypedTransform, x: number, xUnit: string, y: number, yUnit: string): void {
-    if (y === t.y && yUnit === t.yUnit && xUnit === t.xUnit) {
-        ((t.value[0] as CSSTranslate).x as CSSUnitValue).value = x;
-        return;
-    }
+    if (x === t.x && y === t.y && xUnit === t.xUnit && yUnit === t.yUnit) return;
+    // Always a new CSSTranslate: in Gameface, changing the kept translate's x in place loses its
+    // y (it shows translateY(0px)), e.g. on a staggered child holding its first frame.
     t.value[0] = new CSSTranslate(new CSSUnitValue(x, xUnit), new CSSUnitValue(y, yUnit));
+    t.x = x;
     t.y = y;
     t.xUnit = xUnit;
     t.yUnit = yUnit;
@@ -562,4 +563,9 @@ export function getWriter(el: HTMLElement, base?: BaseValues): ElementWriter {
         writers.set(el, writer);
     }
     return writer;
+}
+
+/** The element's writer if it has one, without creating it (for cleanup of elements that may never have animated). */
+export function peekWriter(el: HTMLElement): ElementWriter | undefined {
+    return writers.get(el);
 }

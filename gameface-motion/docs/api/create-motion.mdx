@@ -20,8 +20,8 @@ means one call to `destroy()` cleans it all up when the screen closes.
 | Option | Type | Required | Description |
 |---|---|---|---|
 | `root` | `HTMLElement \| () => HTMLElement` | yes | The element that contains the screen. Elements are looked up by id only inside it. If you pass a function, it is called when the root is needed, which helps when the root is created after the motion instance. |
-| `library` | `Library` | yes | The animations the screen can play, loaded from an `animations.json` file or built with [defineLibrary](/gameface-motion/api/functions/define-library/). |
-| `data` | `MotionData` | no | The screen's motion data: base values, slots, states and timelines. Leave it out if the screen only plays animations from code. |
+| `library` | `Library \| LibraryJson` | yes | The animations the screen can play, loaded from an `animations.json` file or built with [defineLibrary](/gameface-motion/api/functions/define-library/). A JSON import can be passed as it is. |
+| `data` | `MotionData \| MotionDataJson` | no | The screen's motion data: base values, slots, states and timelines. Leave it out if the screen only plays animations from code. A JSON import can be passed as it is. |
 | `resolve` | `(id, root) => HTMLElement[]` | no | Finds the elements that belong to an id. By default, these are the elements inside the root whose `data-gf-id` or `data-gf-iid` equals the id. Pass your own function when some elements live outside the root. |
 | `props` | `() => Record<string, SlotEntry \| SlotEntry[]>` | no | Supplies the values of slot entries written as `{ prop: 'name' }`, so a component can let its user choose which animation a slot plays. |
 

@@ -122,6 +122,12 @@ const data = {
                 { target: 'g1', clips: [{ id: 's1', animation: 'move-right', start: 0, stagger: { each: 50, from: 'first' } }] },
             ],
         },
+        // Children that haven't started hold the first frame (y 20px, opacity 0).
+        'stagger-hold': {
+            tracks: [
+                { target: 'g1', clips: [{ id: 's2', animation: 'slide-up', start: 100, hold: 'before', stagger: { each: 100, from: 'first' } }] },
+            ],
+        },
     },
 };
 
