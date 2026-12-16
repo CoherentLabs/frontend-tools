@@ -492,14 +492,20 @@ function handleStatus(ctx: Context): Outcome {
 }
 
 async function handleInstall(ctx: Context): Promise<Outcome> {
-  const { command, names, pkg } = ctx;
+  const { command, names, pkg, entries } = ctx;
 
-  const action = command === 'add' 
-    ? decideAdd 
+  const action = command === 'add'
+    ? decideAdd
     : decideUpdate;
 
+  // Libs have no version, so a lib an older CLI recorded is never updated on its own
+  const isLib = (name: string) => {
+    const id = findComponentId(name, entries);
+    return !!id && entries[id].kind === 'lib';
+  };
+
   const targets = (command === 'update' && names.length === 0)
-    ? Object.keys(pkg.installedComponents) // update all
+    ? Object.keys(pkg.installedComponents).filter(name => !isLib(name)) // update all
     : names;
 
   const decisions: Decision[] = [];
