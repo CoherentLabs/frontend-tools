@@ -272,7 +272,7 @@ function runDiskOperation<T>(op: () => T): T {
   }
 }
 
-async function resolve(ctx: Context, rootIds: string[]): Promise<ResolveResult> {
+async function resolve(ctx: Context, rootIds: string[], currentIds: string[] = []): Promise<ResolveResult> {
   const {
     entries,
     pkg: { installedComponents, packageJson, pkgPath, indent },
@@ -290,22 +290,30 @@ async function resolve(ctx: Context, rootIds: string[]): Promise<ResolveResult> 
   const written: InstallResult['files'] = [];
 
   const spin = ui.spinner();
-  spin.start(`Resolving ${rootIds.length} component${plural(rootIds.length)}...`);
+  spin.start(rootIds.length > 0
+    ? `Resolving ${rootIds.length} component${plural(rootIds.length)}...`
+    : 'Checking npm packages...');
 
-  function findDeps(id: string) {
-    if (componentsToCopy.has(id)) return;
+  const hasNpmDep = (npmDep: string) =>
+    Object.hasOwn(packageJson.dependencies ?? {}, npmDep) || Object.hasOwn(packageJson.devDependencies ?? {}, npmDep);
 
-    componentsToCopy.add(id);
+  function findDeps(id: string, seen: Set<string>) {
+    if (seen.has(id)) return;
+
+    seen.add(id);
     // Resolve npm deps
     entries[id].npmDependencies.forEach(npmDep => {
-      !Object.hasOwn(packageJson.dependencies ?? {}, npmDep) && npmDepsToInstall.add(npmDep) 
+      !hasNpmDep(npmDep) && npmDepsToInstall.add(npmDep)
     });
 
     // Resolve component deps
-    entries[id].dependsOn.forEach(depId => findDeps(depId));
+    entries[id].dependsOn.forEach(depId => findDeps(depId, seen));
   }
 
-  rootIds.forEach(id => findDeps(id));
+  rootIds.forEach(id => findDeps(id, componentsToCopy));
+  // Walked for their npm packages only: nothing here is copied
+  const current = new Set<string>();
+  currentIds.forEach(id => findDeps(id, current));
 
   try {
     const fileBaseUrl = filesBaseUrl(registry);
@@ -351,7 +359,10 @@ async function resolve(ctx: Context, rootIds: string[]): Promise<ResolveResult> 
       written.push({ path: file.path, hash: file.hash });
     }
 
-    runDiskOperation(() => fs.writeFileSync(pkgPath, JSON.stringify(packageJson, null, indent) + '\n'));
+    // With no roots nothing was recorded, so package.json stays as it is
+    if (rootIds.length > 0) {
+      runDiskOperation(() => fs.writeFileSync(pkgPath, JSON.stringify(packageJson, null, indent) + '\n'));
+    }
     spin.stop(
       written.length > 0
         ? `Wrote ${written.length} file${plural(written.length)}`
@@ -512,6 +523,10 @@ async function handleInstall(ctx: Context): Promise<Outcome> {
   for (const name of targets) decisions.push(await action(ctx, name));
 
   const rootIds = decisions.flatMap(d => d.status === 'install' ? [d.id] : []);
+  // Up-to-date components aren't copied again, but npm packages they need may still be missing
+  const currentIds = decisions.flatMap(d => d.status === 'skip' && d.reason === 'up-to-date'
+    ? [findComponentId(d.name, entries)!]
+    : []);
   const result: InstallResult = {
     ok: true,
     command: command === 'add' ? 'add' : 'update',
@@ -524,9 +539,9 @@ async function handleInstall(ctx: Context): Promise<Outcome> {
     missingSetup: pkg.missingSetup,
   };
 
-  if (rootIds.length > 0) {
+  if (rootIds.length > 0 || currentIds.length > 0) {
     try {
-      Object.assign(result, await resolve(ctx, rootIds));
+      Object.assign(result, await resolve(ctx, rootIds, currentIds));
     } catch (err: any) {
       const message = err.message ?? String(err);
       ui.log.error(message);
@@ -535,7 +550,7 @@ async function handleInstall(ctx: Context): Promise<Outcome> {
       return { code: 1 };
     }
 
-    if (pkg.missingSetup.length > 0) {
+    if (rootIds.length > 0 && pkg.missingSetup.length > 0) {
       ui.note(
         [
           `This project is missing ${pkg.missingSetup.join(' and ')}.`,
@@ -591,7 +606,7 @@ async function handleTrack(ctx: Context): Promise<Outcome> {
         return;
       }
 
-      if (!matchesHash(localFilePath, file.hash)) info.differ.push(file.path);
+      if (!runDiskOperation(() => matchesHash(localFilePath, file.hash))) info.differ.push(file.path);
     })
 
     // skip, not installed
@@ -667,7 +682,7 @@ async function handleTrack(ctx: Context): Promise<Outcome> {
   }
 
   // Record the component versions to package.json
-  fs.writeFileSync(pkgPath, JSON.stringify(packageJson, null, indent) + '\n');
+  runDiskOperation(() => fs.writeFileSync(pkgPath, JSON.stringify(packageJson, null, indent) + '\n'));
   ui.log.success(needUpdate.length > 0
     ? `Tracking complete. ${needUpdate.length} component${plural(needUpdate.length)} need update · run \`gameface-cli update\` to update.`
     : 'Tracking complete.');
@@ -740,7 +755,16 @@ async function bootStrap(): Promise<Boot> {
 
 async function runCommand(ctx: Context): Promise<Outcome> {
   switch (ctx.command) {
-    case 'track': return handleTrack(ctx);
+    case 'track':
+      try {
+        return await handleTrack(ctx);
+      } catch (err) {
+        if (!(err instanceof WriteError)) throw err;
+        ui.log.error(err.message);
+        ui.outro('Tracking failed.');
+        reportJsonError('write-failed', err.message);
+        return { code: 1 };
+      }
     case 'status': return handleStatus(ctx);
     case 'add':
     case 'update': return handleInstall(ctx);

@@ -185,6 +185,34 @@ describe('--json', () => {
       expect(icon).toMatchObject({ id: 'Basic/Icon', version: '1.0.0' });
       expect(icon.action).toBe('add');
     });
+
+    test('update --json keeps local edits when an older CLI recorded a lib', async () => {
+      // As in Gameface UI: ImageShared is a lib with a name and a version, and depends on a component
+      const entries = structuredClone(registry.entries);
+      entries['Utility/Navigation'] = {
+        kind: 'component', name: 'Navigation', version: '1.0.0', category: 'Utility',
+        files: [{ path: 'src/components/Utility/Navigation/Navigation.tsx', hash: 'n' }],
+        dependsOn: [], npmDependencies: [],
+      };
+      entries['ImageShared'] = {
+        kind: 'lib', name: 'ImageShared', version: '1.0.0',
+        files: [{ path: 'src/components/Media/shared/types.ts', hash: 's' }],
+        dependsOn: ['Utility/Navigation'], npmDependencies: [],
+      } as Registry['entries'][string];
+
+      await withServer({ ...registry, entries }, async libServer => {
+        // What `add Image` with CLI 1.1.0 recorded
+        const dir = project({ installed: { Navigation: '1.0.0', ImageShared: '1.0.0' } });
+        const navigation = path.join(dir, 'src/components/Utility/Navigation/Navigation.tsx');
+        fs.mkdirSync(path.dirname(navigation), { recursive: true });
+        fs.writeFileSync(navigation, '// my edits\n');
+
+        const { stdout } = await runAt(libServer.url, dir, 'update', '--json');
+
+        expect(parseJson(stdout).files).toEqual([]);
+        expect(fs.readFileSync(navigation, 'utf-8')).toBe('// my edits\n');
+      });
+    });
   });
 
   describe('status', () => {
@@ -348,6 +376,30 @@ describe('--json', () => {
       expect(json.error.code).toBe('write-failed');
       expect(code).toBe(1);
     });
+
+    test('track --json reports a failed package.json write as a JSON error', async () => {
+      await withServer(track.registry, async trackServer => {
+        const dir = project();
+        const pkgPath = path.join(dir, 'package.json');
+        // An untracked Scroll, so track has something to record
+        const scroll = path.join(dir, track.FILES.scrollTsx);
+        fs.mkdirSync(path.dirname(scroll), { recursive: true });
+        fs.writeFileSync(scroll, track.CONTENTS[track.FILES.scrollTsx]);
+        fs.chmodSync(pkgPath, 0o444);
+
+        try {
+          const { code, stdout } = await runAt(trackServer.url, dir, 'track', '--json');
+
+          const json = parseJson(stdout);
+          expect(json.ok).toBe(false);
+          expect(json.error.code).toBe('write-failed');
+          expect(code).toBe(1);
+        } finally {
+          // Writable again, so the project can be removed
+          fs.chmodSync(pkgPath, 0o644);
+        }
+      });
+    });
   });
 });
 
@@ -374,6 +426,43 @@ describe('--no-install', () => {
 
       expect(stdout).toMatch(new RegExp(`npm i [^\\n]*\\b${MISSING_NPM_PKG}\\b`));
     });
+  });
+
+  test('add --no-install --json still lists npm packages that were never installed', async () => {
+    await withServer(registryNeedingNpm(), async npmServer => {
+      const dir = project();
+      await runAt(npmServer.url, dir, 'add', 'Dropdown', '--no-install', '--json');
+
+      const { stdout } = await runAt(npmServer.url, dir, 'add', 'Dropdown', '--no-install', '--json');
+
+      const json = parseJson(stdout);
+      expect(json.npm.needed).toEqual([MISSING_NPM_PKG]);
+      expect(json.files).toEqual([]);
+    });
+  });
+
+  test('update --no-install --json lists missing npm packages of current components', async () => {
+    await withServer(registryNeedingNpm(), async npmServer => {
+      const dir = project({ installed: { ...DROPDOWN_CLOSURE } });
+
+      const { stdout } = await runAt(npmServer.url, dir, 'update', '--no-install', '--json');
+
+      const json = parseJson(stdout);
+      expect(json.npm.needed).toEqual([MISSING_NPM_PKG]);
+      expect(json.files).toEqual([]);
+    });
+  });
+
+  test('--no-install does not list npm packages found in devDependencies', async () => {
+    const dir = project({ dependencies: {} });
+    const pkgPath = path.join(dir, 'package.json');
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
+    pkg.devDependencies = { 'solid-js': '^1.8.0' };
+    fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n');
+
+    const { stdout } = await withServer(registry, s => runAt(s.url, dir, 'add', 'Dropdown', '--no-install', '--json'));
+
+    expect(parseJson(stdout).npm.needed).not.toContain('solid-js');
   });
 });
 

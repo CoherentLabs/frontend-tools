@@ -53,6 +53,14 @@ Feature: JSON output and skipping npm install
     Then "installed" lists Icon at the latest version
     And its action is "add", because it was not in the project before
 
+
+  Scenario: update --json keeps local edits when an older CLI recorded a lib
+    Given an older CLI recorded the lib ImageShared, and every component is current
+    And Navigation.tsx, which ImageShared depends on, was edited
+    When "gameface-cli update --json" is run
+    Then no files are written
+    And Navigation.tsx keeps its edits
+
   Scenario: status --json lists installed and latest versions
     Given Dropdown is installed at 1.0.0 and the registry has 1.1.0
     When "gameface-cli status --json" is run
@@ -108,6 +116,13 @@ Feature: JSON output and skipping npm install
     Then the error code is "write-failed"
     And the exit code is 1
 
+
+  Scenario: track --json reports a failed package.json write as a JSON error
+    Given a project with an untracked component and a read-only package.json
+    When "gameface-cli track --json" is run
+    Then the error code is "write-failed"
+    And the exit code is 1
+
   Scenario: --no-install lists missing npm packages instead of installing them
     Given Dropdown needs an npm package the project does not have
     When "gameface-cli add Dropdown --no-install --json" is run
@@ -119,3 +134,22 @@ Feature: JSON output and skipping npm install
     Given Dropdown needs an npm package the project does not have
     When "gameface-cli add Dropdown --no-install" is run
     Then the output contains "npm i" followed by that package
+
+
+
+  Scenario: add --no-install --json still lists npm packages that were never installed
+    Given Dropdown was added with --no-install and its npm package is still missing
+    When "gameface-cli add Dropdown --no-install --json" is run again
+    Then "npm.needed" lists that package
+    And no files are written
+
+  Scenario: update --no-install --json lists missing npm packages of current components
+    Given Dropdown is installed at the latest version and its npm package is missing
+    When "gameface-cli update --no-install --json" is run
+    Then "npm.needed" lists that package
+    And no files are written
+
+  Scenario: --no-install does not list npm packages found in devDependencies
+    Given a project with solid-js only in devDependencies
+    When "gameface-cli add Dropdown --no-install --json" is run
+    Then "npm.needed" does not include solid-js

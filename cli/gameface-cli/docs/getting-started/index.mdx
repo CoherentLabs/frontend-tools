@@ -169,11 +169,11 @@ Use it to restore a stock component after editing it in place, or to refresh the
 
 ### `--json`
 
-Prints one JSON object on stdout instead of the usual output. Works with every command.
+Prints one JSON object on stdout instead of the usual output. Works with every command except `--help`, which prints the plain help text.
 
 - Never prompts (implies `--yes`).
 - Exit code is `1` if anything failed, otherwise `0`.
-- Every object has `ok`, `command` and `release` (the Gameface UI version in the registry).
+- Every result has `ok`, `command` and `release` (the Gameface UI version in the registry). An [error](#errors) has only `ok` and `error`.
 
 #### `add` and `update`
 
@@ -265,7 +265,7 @@ If a run cannot go ahead, `ok` is `false` and `error` holds a `code` and `messag
 | Code | Meaning |
 | --- | --- |
 | `invalid-input` | Unknown or missing command, unknown flag, or `add` without a component name. |
-| `no-project` | No `package.json` in the current directory. |
+| `no-project` | No `package.json` in the current directory or any folder above it. |
 | `invalid-package-json` | The project's `package.json` is not valid JSON. |
 | `not-solid` | The project does not use SolidJS. |
 | `registry-unavailable` | The component registry could not be reached. |
