@@ -216,13 +216,13 @@ it is hidden, and that the health bar plays `shake` on an event called `onDamage
 
 ```ts
 // hud.ts
-import { createMotion, defineMotion } from 'gameface-motion';
+import { createMotion, defineMotionData } from 'gameface-motion';
 import { library } from './animations';
 
 const hud = document.querySelector<HTMLElement>('.hud')!;
 const menu = hud.querySelector<HTMLElement>('.pause-menu')!;
 
-const data = defineMotion({
+const data = defineMotionData({
     elements: {
         'pause-menu': { show: ['slide-up'], hide: ['fade-out'] },
         'health-bar': { custom: { onDamage: ['shake'] } },
@@ -248,9 +248,9 @@ controlled like anything else: each returns a promise that tells you whether it 
 interrupted, and `motion.stop(el)` and `motion.reverse(el)` work on it. For pausing or jumping to a
 point in time, use a [timeline](/gameface-motion/concepts/timelines/).
 
-### `defineMotion` is only a helper
+### `defineMotionData` is only a helper
 
-`defineMotion` doesn't play anything and doesn't create the motion data's behaviour. It returns
+`defineMotionData` doesn't play anything and doesn't create the motion data's behaviour. It returns
 your object with the format's version number added, and gives you type checking and
 autocompletion while you write it. You can write the same object yourself, or import it from a
 JSON file:

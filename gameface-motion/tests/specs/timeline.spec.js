@@ -100,6 +100,26 @@ describe('Timeline', () => {
         assert.strictEqual(result.slotRan, true);
     });
 
+    it("Should not keep a finished timeline's values when a newer timeline plays on the same element", async () => {
+        const result = await gf.executeScript(async () => {
+            const channels = (id) => gamefaceMotion.getWriter(el(id)).channels.length;
+            // A new timeline per click.
+            for (let i = 0; i < 5; i++) {
+                await motion.createTimeline().add('c1', 'move-right', { duration: 50 }).add('b1', 'spin', { duration: 50 }).play();
+            }
+            const perClick = [channels('c1'), channels('b1')];
+            // A named timeline leaves x at 20px; a newer one animates only rotate.
+            await motion.timeline('trim-end').play();
+            await motion.createTimeline().add('c1', 'spin', { duration: 50 }).play();
+            return { perClick, channels: channels('c1'), values: composed('c1') };
+        });
+
+        assert.deepStrictEqual(result.perClick, [1, 1]);
+        assert.strictEqual(result.channels, 1);
+        assert.strictEqual(result.values.x, 0);
+        assert.strictEqual(result.values.rotate, 90);
+    });
+
     it('Should play a paused timeline backwards from where it was paused', async () => {
         const result = await gf.executeScript(async () => {
             const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
@@ -275,7 +295,7 @@ describe('Timeline', () => {
 
     it('Should end a slot animation on a released element as interrupted', async () => {
         const result = await gf.executeScript(async () => {
-            const shown = motion.slot(el('a1'), 'show');
+            const shown = motion.playSlot(el('a1'), 'show');
             await frames(2);
             motion.release(el('a1'));
             return shown;

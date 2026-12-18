@@ -23,8 +23,11 @@ export interface TimelineContext {
     library: Library;
     resolve(id: ElementId): HTMLElement[];
     writerFor(el: HTMLElement): ElementWriter;
-    /** Stops other animations on the element and blocks its slots while the timeline plays. */
-    lock(el: HTMLElement): void;
+    /**
+     * Stops other animations on the element and blocks its slots while the timeline plays.
+     * `owner` is the timeline taking the element, so finished timelines can let go of it.
+     */
+    lock(el: HTMLElement, owner: TimelineRunner): void;
     unlock(el: HTMLElement): void;
     emitEnd(name: string): void;
 }
@@ -33,6 +36,10 @@ export interface TimelineContext {
 export interface TimelineRunner extends Timeline {
     /** Cancels the element's clips; the rest keeps playing (`Motion.release`). */
     release(el: HTMLElement): void;
+    /** True from `play()` until the play ends, is stopped or is undone (paused counts as playing). */
+    readonly playing: boolean;
+    /** True while it has clips on any element, held values included. */
+    readonly holding: boolean;
 }
 
 /** One clip on one element (a staggered clip makes one per child). */
@@ -315,7 +322,7 @@ export function createTimelineRunner(name: string, def: TimelineDef | RunnerDef,
             // Lock first, so the slot animations are frozen before the clips read the elements.
             release();
             locked = Array.from(new Set(planned.map((c) => c.el)));
-            locked.forEach((el) => ctx.lock(el));
+            locked.forEach((el) => ctx.lock(el, runner));
             build(planned);
         }
         playing = true;
@@ -325,7 +332,7 @@ export function createTimelineRunner(name: string, def: TimelineDef | RunnerDef,
         return done;
     }
 
-    return {
+    const runner: TimelineRunner = {
         play,
         pause() {
             clock?.pause();
@@ -376,5 +383,12 @@ export function createTimelineRunner(name: string, def: TimelineDef | RunnerDef,
             // Without building: building writes the first frame to the elements.
             return clock ? total : plan().reduce((max, c) => Math.max(max, end(c)), 0);
         },
+        get playing() {
+            return playing;
+        },
+        get holding() {
+            return runs.length > 0;
+        },
     };
+    return runner;
 }

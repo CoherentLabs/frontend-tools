@@ -80,6 +80,41 @@ describe('Authoring in code', () => {
         assert(result.fromCode[0].indexOf('"zero"') > -1, result.fromCode[0]);
     });
 
+    it('Should play data without a schemaVersion and warn about one it cannot read', async () => {
+        const result = await gf.executeScript(async () => {
+            const out = [];
+            const warn = console.warn;
+            console.warn = (message) => out.push(String(message));
+            try {
+                const tracks = { x: [{ at: 0, to: '0px' }, { at: 100, to: '30px' }] };
+                const bare = gamefaceMotion.createMotion({
+                    root: container(),
+                    library: { animations: { move: { duration: 100, ease: 'linear', tracks } } },
+                    data: { elements: { c1: { custom: { go: ['move'] } } } },
+                });
+                const done = await bare.trigger('go');
+                const x = composed('c1').x;
+                bare.destroy();
+                const withoutVersion = out.splice(0);
+                const newer = { schemaVersion: 2, animations: { move: { duration: 100, tracks } } };
+                const newerData = { schemaVersion: 2 };
+                gamefaceMotion.createMotion({ root: container(), library: newer, data: newerData }).destroy();
+                // The same objects again: not warned about twice.
+                gamefaceMotion.createMotion({ root: container(), library: newer, data: newerData }).destroy();
+                return { done, x, withoutVersion, newer: out };
+            } finally {
+                console.warn = warn;
+            }
+        });
+
+        assert.strictEqual(result.done, true);
+        assert.strictEqual(result.x, 30);
+        assert.deepStrictEqual(result.withoutVersion, []);
+        assert.strictEqual(result.newer.length, 2, result.newer.join('\n'));
+        assert(result.newer.some((w) => /library/.test(w) && /schemaVersion 2/.test(w)), result.newer.join('\n'));
+        assert(result.newer.some((w) => /motion data/.test(w) && /schemaVersion 2/.test(w)), result.newer.join('\n'));
+    });
+
     it('Should play an inline animation written with the shorthand', async () => {
         const result = await gf.executeScript(async () => {
             const done = await motion.play(el('c1'), { duration: 100, ease: 'linear', tracks: { x: [0, '30px'] } });

@@ -48,6 +48,8 @@ await motion.hide(menu);
   remove the class yourself before calling `show`.
 - If the element is still hiding, the hide is reversed from where it is, so there's no jump.
 - The `loop` slot starts only when the show ran to its end.
+- To play the same animations without touching `display`, for example when a framework mounts the
+  element, use [playSlot(el, 'show')](/gameface-motion/api/motion/play-slot/).
 
 ## See also
 

@@ -59,14 +59,14 @@ one has a base:
 ```
 
 ```ts
-import { createMotion, defineLibrary, defineMotion } from 'gameface-motion';
+import { createMotion, defineLibrary, defineMotionData } from 'gameface-motion';
 
 const library = defineLibrary({
     pop: { duration: 500, tracks: { scale: [1, 1.2, 1] } },
     hop: { duration: 500, tracks: { y: ['0px', '-16px', '0px'] } },
 });
 
-const data = defineMotion({
+const data = defineMotionData({
     base: {
         'card-based': { rotate: '-12deg' },   // the same rotation as in the CSS
     },
@@ -130,7 +130,7 @@ const library = defineLibrary({
     straighten: { duration: 400, tracks: { rotate: { absolute: true, keyframes: ['current', '0deg'] } } },
 });
 
-const data = defineMotion({
+const data = defineMotionData({
     base: {
         'card-a': { rotate: '-12deg' },
         'card-b': { rotate: '5deg' },

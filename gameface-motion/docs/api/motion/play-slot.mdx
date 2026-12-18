@@ -1,12 +1,12 @@
 ---
-title: 'motion.slot()'
+title: 'motion.playSlot()'
 sidebar:
-    label: 'slot()'
+    label: 'playSlot()'
     order: 12
 ---
 
 ```ts
-motion.slot(el: HTMLElement, name: 'show' | 'hide' | 'loop' | 'create' | 'destroy'): Promise<boolean>
+motion.playSlot(el: HTMLElement, name: 'show' | 'hide' | 'loop' | 'create' | 'destroy'): Promise<boolean>
 ```
 
 Plays one of the element's slots. Unlike [show](/gameface-motion/api/motion/show/) and
@@ -38,10 +38,10 @@ with nothing in it resolves to `true`.
 ```ts
 // An item added to a list by your own code:
 list.append(item);
-await motion.slot(item, 'create');
+await motion.playSlot(item, 'create');
 
 // …and removed again:
-if (await motion.slot(item, 'destroy')) {
+if (await motion.playSlot(item, 'destroy')) {
     item.remove();
     motion.release(item);
 }

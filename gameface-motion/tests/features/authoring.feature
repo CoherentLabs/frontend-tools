@@ -18,6 +18,12 @@ Feature: Authoring animations in code
     Then a warning names the animation
     And a library built with defineLibrary is not warned about twice
 
+  Scenario: Should play data without a schemaVersion and warn about one it cannot read
+    Given a library and motion data written without a schemaVersion
+    When they are used
+    Then they play without a warning
+    And a library or motion data with a schemaVersion other than 1 is warned about once
+
   Scenario: Should play an inline animation written with the shorthand
     When play gets an inline animation moving x from 0 to 30px
     Then it resolves true with the element at x 30

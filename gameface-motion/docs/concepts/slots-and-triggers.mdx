@@ -22,13 +22,13 @@ These are the moments you can attach animations to:
 | Slot | How you start it | What happens |
 |---|---|---|
 | `show` | `motion.show(el)` | The element is made visible (its `display: none` is removed), the `show` animations play, and then the `loop` slot starts. |
-| `hide` | `motion.hide(el)` | Any `loop` or `show` animations stop, the `hide` animations play, and then the element gets `display: none`. |
+| `hide` | `motion.hide(el)` | Any `show` animations stop where they are and a `loop` eases back to the base values, the `hide` animations play, and then the element gets `display: none`. |
 | `loop` | starts by itself after `show` or `create` | Runs for as long as the element is visible. Give its animation `repeat: 'infinite'` so it keeps going. |
-| `create` | `motion.slot(el, 'create')` | For an element that has just been added to the page. If the element has no `create` animations, its `show` animations play instead. |
-| `destroy` | `motion.slot(el, 'destroy')` | For an element that is about to be removed. If the element has no `destroy` animations, its `hide` animations play instead. |
+| `create` | `motion.playSlot(el, 'create')` | For an element that has just been added to the page. If the element has no `create` animations, its `show` animations play instead. |
+| `destroy` | `motion.playSlot(el, 'destroy')` | For an element that is about to be removed. If the element has no `destroy` animations, its `hide` animations play instead. |
 | custom | `motion.trigger('onDamage')` | Any name you choose, for your own game events. |
 
-`motion.slot(el, 'show')` and `motion.slot(el, 'hide')` also exist. They play the slot's animations
+`motion.playSlot(el, 'show')` and `motion.playSlot(el, 'hide')` also exist. They play the slot's animations
 but leave the element's `display` alone, which is useful when your own code controls visibility.
 
 ## Setting slots in the markup
@@ -65,16 +65,16 @@ next.
 **Motion data** gathers everything about the animations of one screen or component in one
 place: the slots of its elements, as well as the base transforms, state transitions and timelines
 described on the other pages. It is the object you pass to `createMotion` as its `data` option.
-You can write it in code with `defineMotion`, or keep it in a JSON file, such as
+You can write it in code with `defineMotionData`, or keep it in a JSON file, such as
 `Pause.motion.json`, and import it.
 
 Elements in motion data are referred to by their `data-gf-id` attribute (or `data-gf-iid` for
 instances of a component), and the library looks for them inside the screen's root element:
 
 ```ts
-import { createMotion, defineMotion } from 'gameface-motion';
+import { createMotion, defineMotionData } from 'gameface-motion';
 
-const data = defineMotion({
+const data = defineMotionData({
     elements: {
         'pause-panel': {
             show: ['slide-up'],
@@ -90,7 +90,7 @@ const data = defineMotion({
 const motion = createMotion({ root: () => screenRoot, data, library });
 ```
 
-`defineMotion` adds the format's version number and gives you type checking, but otherwise returns
+`defineMotionData` adds the format's version number and gives you type checking, but otherwise returns
 your object unchanged, so `JSON.stringify(data)` gives you the same data as JSON. If an
 element has a slot both in the motion data and as a markup attribute, the attribute is used.
 
@@ -178,4 +178,5 @@ hides it right away, without its animation, and resolves to `true`. This keeps a
 sequence from being disturbed halfway through.
 
 When the timeline ends, the values it left stay on the elements, and their slots play over them
-again. A `loop` the timeline stopped starts again.
+again. A `loop` eases back to the base values when the timeline starts, and starts again when it
+ends.

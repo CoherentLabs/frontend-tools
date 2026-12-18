@@ -22,7 +22,7 @@ library kept about it, so nothing holds on to the removed element.
 ## Example
 
 ```ts
-if (await motion.slot(item, 'destroy')) {
+if (await motion.playSlot(item, 'destroy')) {
     item.remove();
     motion.release(item);
 }

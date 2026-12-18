@@ -1,13 +1,13 @@
 ---
-title: 'defineMotion()'
+title: 'defineMotionData()'
 sidebar:
     order: 3
 ---
 
 ```ts
-import { defineMotion } from 'gameface-motion';
+import { defineMotionData } from 'gameface-motion';
 
-defineMotion(data: Omit<MotionData, 'schemaVersion'>): MotionData
+defineMotionData(data: MotionData): MotionData
 ```
 
 Builds the motion data of a screen in code. It adds the `schemaVersion` and gives you type checking
@@ -21,7 +21,7 @@ for when it is worth it.
 
 | Parameter | Type | Description |
 |---|---|---|
-| `data` | `MotionData` without `schemaVersion` | Any of `elements`, `base`, `states` and `timelines`. |
+| `data` | `MotionData` | Any of `elements`, `base`, `states` and `timelines`. `schemaVersion` can be left out. |
 
 | Key | What it holds |
 |---|---|
@@ -37,10 +37,10 @@ for when it is worth it.
 ## Example
 
 ```ts
-import { createMotion, defineMotion } from 'gameface-motion';
+import { createMotion, defineMotionData } from 'gameface-motion';
 import { library } from './animations';
 
-const data = defineMotion({
+const data = defineMotionData({
     elements: {
         'health-bar': { show: ['slide-up'], custom: { damage: ['shake'] } },
     },

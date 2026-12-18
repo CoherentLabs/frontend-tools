@@ -19,7 +19,9 @@ await reward.play();
 While a timeline plays, it controls its elements: their other animations stop where they are, and
 `play`, `animate`, slots and transitions skip them until the timeline ends or is stopped. A `hide`
 still hides the element, right away and without its animation. When the timeline ends, the values it
-left stay on the elements, and slot animations play over them again.
+left stay on the elements, and slot animations play over them again. They stay until another
+timeline plays on the same element: the newer timeline takes over, and the older one's values are
+removed from that element.
 
 ## play()
 

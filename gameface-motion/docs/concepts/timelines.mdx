@@ -111,7 +111,7 @@ Motion data can also hold named timelines, written out in full. Each track names
 element, and each clip has an `id`, the animation's name and a `start` time in milliseconds:
 
 ```ts
-const data = defineMotion({
+const data = defineMotionData({
     timelines: {
         'reward-in': {
             tracks: [
@@ -169,3 +169,8 @@ A timeline, whether built in code or taken from motion data, has these controls:
 While a timeline plays, it is in charge of its elements. Other animations on those elements stop
 when it starts, and their slots don't play until the timeline ends or is stopped, so nothing else
 can disturb the sequence. When it ends, the values it left stay, and slots play over them again.
+
+The values a finished timeline left stay until another timeline plays on the same element. The newer
+timeline then takes over: the older one's values are removed from that element, the same as when you
+play one timeline again. A property that only the older timeline animated goes back to its base
+value. So building a new timeline on every click doesn't pile up old ones.

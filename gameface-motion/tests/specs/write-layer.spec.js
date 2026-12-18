@@ -157,6 +157,26 @@ describe('Write layer', () => {
         assert.strictEqual(result.typed, true);
     });
 
+    it('Should move every element of a group by a percentage of its own width', async () => {
+        const result = await gf.executeScript(async () => {
+            const els = [el('b1'), el('c1'), el('h1')];
+            const lefts = () => els.map((e) => e.getBoundingClientRect().left);
+            await frames(2);
+            const home = lefts();
+            // Several elements, one channel: the group's shared write.
+            await motion.animate(els, { x: [0, '50%'] }, { duration: 100, ease: 'linear' });
+            await frames(2);
+            return {
+                moved: lefts().map((v, i) => Math.round(v - home[i])),
+                widths: els.map((e) => Math.round(e.offsetWidth / 2)),
+                unit: el('b1').attributeStyleMap.get('transform')[0].x.unit,
+            };
+        });
+
+        assert.strictEqual(result.unit, 'percent');
+        assert.deepStrictEqual(result.moved, result.widths);
+    });
+
     it('Should draw every element of a group back at the start on the frame a replay starts', async () => {
         const result = await gf.executeScript(async () => {
             const els = [el('b1'), el('c1'), ...document.querySelectorAll('.dot')];

@@ -6,5 +6,5 @@
  * through the CSS Typed OM. Framework-free.
  */
 export { createMotion, animate } from './motion';
-export { defineLibrary, defineMotion, expandAnimation } from './define';
+export { defineLibrary, defineMotionData, expandAnimation } from './define';
 export * from './types';

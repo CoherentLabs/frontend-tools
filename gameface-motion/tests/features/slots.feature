@@ -69,6 +69,13 @@ Feature: Slots, triggers and states
     When its handle is reversed before it ends
     Then it resolves false with the element back where it started
 
+  Scenario: Should do nothing and resolve false when used after destroy()
+    Given a motion instance, and timelines taken from it before it is destroyed
+    When it is destroyed, then played, shown, hidden, triggered, and its timelines played
+    Then every call resolves false
+    And no element gets any styles
+    And it warns once that the instance was destroyed
+
   Scenario: Should take the unit from a later keyframe when 'current' starts on an idle element
     Given an element that nothing animates
     When it plays x from 'current' to '100%'
@@ -83,6 +90,12 @@ Feature: Slots, triggers and states
     Given an animation with a keyframe in the middle
     When a preview of it is seeked past that keyframe and then back before it
     Then the element shows the value for the earlier time
+
+  Scenario: Should ease a loop back to its base when a hide stops it
+    Given an element whose loop has moved it away from its base
+    When it is hidden
+    Then the loop's properties ease back to their base values
+    And the loop leaves no values on the element
 
   Scenario: Should hide the element after its hide animation
     Given a shown element

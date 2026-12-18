@@ -25,6 +25,10 @@ means one call to `destroy()` cleans it all up when the screen closes.
 | `resolve` | `(id, root) => HTMLElement[]` | no | Finds the elements that belong to an id. By default, these are the elements inside the root whose `data-gf-id` or `data-gf-iid` equals the id. Pass your own function when some elements live outside the root. |
 | `props` | `() => Record<string, SlotEntry \| SlotEntry[]>` | no | Supplies the values of slot entries written as `{ prop: 'name' }`, so a component can let its user choose which animation a slot plays. |
 
+The library and the motion data don't need a `schemaVersion`. If one is there and isn't `1`, the
+file was written for a different version of `gameface-motion`, and `createMotion` warns once about
+that file.
+
 ## Example
 
 ```ts
@@ -63,7 +67,7 @@ an animation really completed.
 |---|---|
 | [show(el)](/gameface-motion/api/motion/show/) | Makes the element visible, plays its `show` slot, then its `loop` slot. |
 | [hide(el)](/gameface-motion/api/motion/hide/) | Plays the element's `hide` slot, then sets `display: none`. |
-| [slot(el, name)](/gameface-motion/api/motion/slot/) | Plays one slot without changing `display`. |
+| [playSlot(el, name)](/gameface-motion/api/motion/play-slot/) | Plays one slot without changing `display`. |
 | [trigger(name, id?)](/gameface-motion/api/motion/trigger/) | Plays a custom trigger on every element that has it. |
 | [transition(group, from, to)](/gameface-motion/api/motion/transition/) | Animates a state group from one state to another. |
 

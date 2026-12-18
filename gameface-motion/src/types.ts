@@ -78,7 +78,8 @@ export interface AnimationInput {
 
 /** The animation library (`defineLibrary`). */
 export interface Library {
-    schemaVersion: 1;
+    /** The format version. Optional: missing means 1. */
+    schemaVersion?: 1;
     animations: Record<string, AnimationDef>;
 }
 
@@ -193,9 +194,10 @@ export interface TimelineDef {
     tracks: TimelineTrack[];
 }
 
-/** The motion data of one screen or component (`defineMotion`). */
+/** The motion data of one screen or component (`defineMotionData`). */
 export interface MotionData {
-    schemaVersion: 1;
+    /** The format version. Optional: missing means 1. */
+    schemaVersion?: 1;
     outroTimeout?: number;
     base?: Record<ElementId, BaseValues>;
     elements?: Record<ElementId, ElementSlots>;
@@ -309,7 +311,7 @@ export interface Motion {
     createTimeline(): TimelineBuilder;
     stop(el: HTMLElement): void;
     reverse(el: HTMLElement): void;
-    slot(el: HTMLElement, slot: SlotName): Promise<boolean>;
+    playSlot(el: HTMLElement, slot: SlotName): Promise<boolean>;
     /** Custom trigger; no id means every element with that slot. */
     trigger(name: string, elementId?: ElementId): Promise<boolean>;
     timeline(name: string): Timeline;
@@ -341,13 +343,13 @@ export interface Motion {
  * `Library`. `createMotion` takes it as it is.
  */
 export interface LibraryJson {
-    schemaVersion: number;
+    schemaVersion?: number;
     animations: Record<string, object>;
 }
 
 /** Motion data as TypeScript types a JSON import of it. See `LibraryJson`. */
 export interface MotionDataJson {
-    schemaVersion: number;
+    schemaVersion?: number;
 }
 
 export interface MotionOptions {

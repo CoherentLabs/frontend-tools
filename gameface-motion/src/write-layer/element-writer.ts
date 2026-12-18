@@ -1,7 +1,7 @@
 import type { BaseValues, PropName } from '../types';
 import { defaultUnit, isScaleProp, isTransformProp, neutralValue, type NumericValue } from '../values';
 import { createBaseComponents, parseBase, type BaseTransform } from './base';
-import { channelChanged, createChannel, takeChangedChannels, type Channel } from './channel';
+import { channelChanged, createChannel, forEachChangedChannel, type Channel } from './channel';
 import { markDirty, setBeforeWrites } from './scheduler';
 import { isTypedOMProperty, supportsTypedTransform, supportsTypedUnits } from './support';
 
@@ -35,7 +35,8 @@ type Composed = NumericValue | string;
 export class ElementWriter {
     readonly el: HTMLElement;
     readonly base: BaseTransform;
-    private readonly map: StylePropertyMap | null;
+    /** @internal Null when the engine has no Typed OM. */
+    readonly map: StylePropertyMap | null;
     private channels: Channel[] = [];
     /** CSS properties this writer has written inline. */
     private written = new Set<string>();
@@ -56,6 +57,7 @@ export class ElementWriter {
 
     /** Feeds a channel into this element. A newer `replace` channel drops older ones it fully covers. */
     add(channel: Channel): void {
+        this.channelsChanged();
         if (channel.composition === 'replace') {
             for (let i = this.channels.length - 1; i >= 0; i--) {
                 const older = this.channels[i];
@@ -79,6 +81,7 @@ export class ElementWriter {
     private detach(channel: Channel): boolean {
         const index = this.channels.indexOf(channel);
         if (index === -1) return false;
+        this.channelsChanged();
         this.channels.splice(index, 1);
         channel.writers.delete(this);
         if (!channel.writers.size) channel.onOrphan?.();
@@ -173,6 +176,7 @@ export class ElementWriter {
      * and forgets the writer.
      */
     dispose(): void {
+        this.channelsChanged();
         for (const channel of this.channels.slice()) {
             this.channels.splice(this.channels.indexOf(channel), 1);
             channel.writers.delete(this);
@@ -201,6 +205,8 @@ export class ElementWriter {
     private cAbs = false;
 
     write(): void {
+        // Composed on its own: the next shared write sets everything again.
+        this.sharedFrom = null;
         this.sort();
         const seen = this.seen;
         seen.clear();
@@ -244,14 +250,30 @@ export class ElementWriter {
         }
     }
 
-    /** True when this element shows only `channel` and has no base, so it can take the group's shared write. */
-    canShare(channel: Channel): boolean {
-        return !this.queued && this.map !== null && this.channels.length === 1 && this.channels[0] === channel && !this.base.parts.length;
+    /**
+     * @internal The channel whose all-Typed-OM shared write this element took last. Taking the
+     * same channel's write again only needs the `set` calls. Cleared whenever its channels
+     * change or it composes on its own.
+     */
+    sharedFrom: Channel | null = null;
+
+    /** Its channels changed: it may no longer take the shared write, and what it wrote may differ. */
+    private channelsChanged(): void {
+        this.sharedFrom = null;
+        shareEpoch++;
     }
 
     /** Sets the group's shared values (see `writeShared`). */
-    applyShared(frame: SharedFrame): void {
+    applyShared(frame: SharedFrame, channel: Channel): void {
         const map = this.map as StylePropertyMap;
+        const props = frame.props;
+        if (frame.allTyped && this.sharedFrom === channel) {
+            // Same channel and properties as last time, all typed: the bookkeeping is done.
+            if (frame.transform !== null) map.set('transform', frame.transform as CSSTransformValue);
+            for (let i = 0; i < props.length; i++) map.set(props[i].prop, props[i].unitValue as CSSUnitValue);
+            return;
+        }
+        this.sharedFrom = frame.allTyped ? channel : null;
         if (frame.transform !== null) {
             if (typeof frame.transform === 'string') this.writeString('transform', frame.transform);
             else {
@@ -260,7 +282,7 @@ export class ElementWriter {
             }
             this.written.add('transform');
         }
-        for (const p of frame.props) {
+        for (const p of props) {
             if (p.unitValue) {
                 map.set(p.prop, p.unitValue);
                 this.strings.delete(p.prop);
@@ -468,7 +490,28 @@ function setNumberish(scale: CSSScale, axis: 'x' | 'y', v: number): void {
 interface SharedFrame {
     /** The shared CSSTransformValue, a transform string, or null when no transform part is animated. */
     transform: CSSTransformValue | string | null;
-    props: { prop: string; unitValue: CSSUnitValue | null; str: string }[];
+    props: FrameProp[];
+    /** Every value is a Typed OM object, so an element that took this channel's write can skip its bookkeeping. */
+    allTyped: boolean;
+}
+
+interface FrameProp {
+    prop: string;
+    unitValue: CSSUnitValue | null;
+    str: string;
+}
+
+/** Reused by every group and frame: writeShared doesn't re-enter, and nothing keeps a frame after it returns. */
+const frame: SharedFrame = { transform: null, props: [], allTyped: true };
+const propPool: FrameProp[] = [];
+
+function pushProp(prop: string, unitValue: CSSUnitValue | null, str: string): void {
+    const i = frame.props.length;
+    const p = propPool[i] ?? (propPool[i] = { prop: '', unitValue: null, str: '' });
+    p.prop = prop;
+    p.unitValue = unitValue;
+    p.str = str;
+    frame.props.push(p);
 }
 
 /**
@@ -476,11 +519,120 @@ interface SharedFrame {
  * element (checked on cohtml 3.1.2, 3.2.0 and 3.3.1), so one set serves every group in
  * turn, and the (0, 0) first-set workaround is paid once per page, not once per `play`.
  */
-const shared: {
-    transform: TypedTransform | null | undefined;
+const sharedUnits = new Map<string, CSSUnitValue>();
+
+const T_PART = 1, R_PART = 2, S_PART = 4;
+
+/**
+ * A shared transform with only the parts a group animates (`set` copies every component,
+ * so `translate rotate(0) scale(1)` costs three copies per element when only x moves).
+ * One per combination of parts; null when the engine can't build it.
+ */
+interface PartsTransform {
+    value: CSSTransformValue;
+    translateAt: number;
+    rotateAt: number;
+    scaleAt: number;
+    x: number;
+    y: number;
+    xUnit: string;
+    yUnit: string;
     setOnce: boolean;
-    units: Map<string, CSSUnitValue>;
-} = { transform: undefined, setOnce: false, units: new Map() };
+}
+
+const partsTransforms = new Map<number, PartsTransform | null>();
+
+function partsTransform(parts: number): PartsTransform | null {
+    let t = partsTransforms.get(parts);
+    if (t !== undefined) return t;
+    t = null;
+    try {
+        const components: CSSTransformComponent[] = [];
+        let translateAt = -1, rotateAt = -1, scaleAt = -1;
+        if (parts & T_PART) {
+            translateAt = components.length;
+            components.push(new CSSTranslate(new CSSUnitValue(0, 'px'), new CSSUnitValue(0, 'px')));
+        }
+        if (parts & R_PART) {
+            rotateAt = components.length;
+            components.push(new CSSRotate(new CSSUnitValue(0, 'deg')));
+        }
+        if (parts & S_PART) {
+            scaleAt = components.length;
+            components.push(new CSSScale(1, 1));
+        }
+        t = { value: new CSSTransformValue(components), translateAt, rotateAt, scaleAt, x: 0, y: 0, xUnit: 'px', yUnit: 'px', setOnce: false };
+    } catch {
+        t = null;
+    }
+    partsTransforms.set(parts, t);
+    return t;
+}
+
+function writePartsTransform(t: PartsTransform, x: number, xUnit: string, y: number, yUnit: string, rotate: number, sx: number, sy: number): void {
+    if (t.translateAt >= 0 && (x !== t.x || y !== t.y || xUnit !== t.xUnit || yUnit !== t.yUnit)) {
+        if (y === 0 && t.y === 0 && xUnit === t.xUnit && yUnit === t.yUnit) {
+            // The Gameface bug (see writeTranslate) loses y when x changes in place; with y
+            // staying 0 there is nothing to lose, and no new objects are needed.
+            ((t.value[t.translateAt] as CSSTranslate).x as CSSUnitValue).value = x;
+        } else {
+            t.value[t.translateAt] = new CSSTranslate(new CSSUnitValue(x, typedUnit(xUnit)), new CSSUnitValue(y, typedUnit(yUnit)));
+        }
+        t.x = x;
+        t.y = y;
+        t.xUnit = xUnit;
+        t.yUnit = yUnit;
+    }
+    if (t.rotateAt >= 0) ((t.value[t.rotateAt] as CSSRotate).angle as CSSUnitValue).value = rotate;
+    if (t.scaleAt >= 0) {
+        const scale = t.value[t.scaleAt] as CSSScale;
+        setNumberish(scale, 'x', sx);
+        setNumberish(scale, 'y', sy);
+    }
+}
+
+function partsString(parts: number, x: number, xUnit: string, y: number, yUnit: string, rotate: number, sx: number, sy: number): string {
+    let s = '';
+    if (parts & T_PART) s += `translate(${x}${xUnit}, ${y}${yUnit})`;
+    if (parts & R_PART) s += `${s ? ' ' : ''}rotate(${rotate}deg)`;
+    if (parts & S_PART) s += `${s ? ' ' : ''}scale(${sx}, ${sy})`;
+    return s;
+}
+
+/**
+ * Bumped whenever any element's channels change. A channel's ready list is rebuilt when it was
+ * made under an older epoch.
+ */
+let shareEpoch = 0;
+
+/** A channel's elements split into those that can take its shared write and those that compose on their own. */
+interface ReadyList {
+    epoch: number;
+    share: ElementWriter[];
+    other: ElementWriter[];
+}
+
+const readyLists = new WeakMap<Channel, ReadyList>();
+
+/**
+ * Which of the channel's elements show only this channel and have no base, so they can take
+ * the shared write. That only changes when some element's channels change, so it is cached;
+ * whether an element is already queued changes every flush and is checked in the loop.
+ */
+function readyList(channel: Channel): ReadyList {
+    let r = readyLists.get(channel);
+    if (r && r.epoch === shareEpoch) return r;
+    if (!r) readyLists.set(channel, (r = { epoch: 0, share: [], other: [] }));
+    const list = r;
+    list.epoch = shareEpoch;
+    list.share.length = 0;
+    list.other.length = 0;
+    channel.writers.forEach((w) => {
+        if (w.map !== null && w.showsOnly(channel) && !w.base.parts.length) list.share.push(w);
+        else list.other.push(w);
+    });
+    return list;
+}
 
 /**
  * The group fast path (one tween per group). When a `replace` channel is the
@@ -498,25 +650,29 @@ function writeShared(channel: Channel): void {
 
     const values = channel.values;
     const units = channel.units;
-    const state = shared;
 
-    const frame: SharedFrame = { transform: null, props: [] };
-    let animated = false;
+    frame.transform = null;
+    frame.allTyped = true;
+    frame.props.length = 0;
+    let parts = 0;
     let x = 0, xUnit = 'px', y = 0, yUnit = 'px', rotate = 0, scale = 1, scaleX = 1, scaleY = 1;
     for (const prop in values) {
         const v = values[prop];
         if (!isTransformProp(prop)) {
-            if (typeof v === 'string') frame.props.push({ prop, unitValue: null, str: v });
-            else {
+            if (typeof v === 'string') {
+                pushProp(prop, null, v);
+                frame.allTyped = false;
+            } else {
                 const unit = units[prop] || defaultUnit(prop);
                 if (supportsTypedUnits() && isTypedOMProperty(prop)) {
                     const u = typedUnit(unit);
-                    let unitValue = state.units.get(prop);
-                    if (!unitValue || unitValue.unit !== u) state.units.set(prop, (unitValue = new CSSUnitValue(v, u)));
+                    let unitValue = sharedUnits.get(prop);
+                    if (!unitValue || unitValue.unit !== u) sharedUnits.set(prop, (unitValue = new CSSUnitValue(v, u)));
                     else unitValue.value = v;
-                    frame.props.push({ prop, unitValue, str: '' });
+                    pushProp(prop, unitValue, '');
                 } else {
-                    frame.props.push({ prop, unitValue: null, str: `${v}${unit}` });
+                    pushProp(prop, null, `${v}${unit}`);
+                    frame.allTyped = false;
                 }
             }
             continue;
@@ -526,39 +682,41 @@ function writeShared(channel: Channel): void {
             writers.forEach(markDirty);
             return;
         }
-        animated = true;
         const unit = units[prop] || defaultUnit(prop);
         switch (prop) {
-            case 'x': x = v; xUnit = unit; break;
-            case 'y': y = v; yUnit = unit; break;
-            case 'rotate': rotate = v; break;
-            case 'scale': scale = v; break;
-            case 'scaleX': scaleX = v; break;
-            case 'scaleY': scaleY = v; break;
+            case 'x': x = v; xUnit = unit; parts |= T_PART; break;
+            case 'y': y = v; yUnit = unit; parts |= T_PART; break;
+            case 'rotate': rotate = v; parts |= R_PART; break;
+            case 'scale': scale = v; parts |= S_PART; break;
+            case 'scaleX': scaleX = v; parts |= S_PART; break;
+            case 'scaleY': scaleY = v; parts |= S_PART; break;
         }
     }
 
-    if (animated) {
-        if (state.transform === undefined) state.transform = buildTransform([]);
-        // Same Gameface (0, 0) first-set bug as in writeTransform, for the shared value.
-        if (state.transform && (state.setOnce || x !== 0 || y !== 0)) {
-            writeTypedTransform(state.transform, x, xUnit, y, yUnit, rotate, scale * scaleX, scale * scaleY);
-            state.setOnce = true;
-            frame.transform = state.transform.value;
+    if (parts) {
+        const t = partsTransform(parts);
+        // Same Gameface (0, 0) first-set bug as in writeTransform, when there is a translate.
+        if (t && (t.setOnce || !(parts & T_PART) || x !== 0 || y !== 0)) {
+            writePartsTransform(t, x, xUnit, y, yUnit, rotate, scale * scaleX, scale * scaleY);
+            t.setOnce = true;
+            frame.transform = t.value;
         } else {
-            frame.transform = transformString(x, xUnit, y, yUnit, '', rotate, scale * scaleX, scale * scaleY);
+            frame.transform = partsString(parts, x, xUnit, y, yUnit, rotate, scale * scaleX, scale * scaleY);
+            frame.allTyped = false;
         }
     }
 
-    writers.forEach((writer) => {
-        if (writer.canShare(channel)) writer.applyShared(frame);
-        else markDirty(writer);
-    });
+    const ready = readyList(channel);
+    for (let i = 0; i < ready.other.length; i++) markDirty(ready.other[i]);
+    const share = ready.share;
+    for (let i = 0; i < share.length; i++) {
+        const w = share[i];
+        // Already queued to compose on its own this flush.
+        if (!w.queued) w.applyShared(frame, channel);
+    }
 }
 
-setBeforeWrites(() => {
-    for (const channel of takeChangedChannels()) writeShared(channel);
-});
+setBeforeWrites(() => forEachChangedChannel(writeShared));
 
 const writers = new WeakMap<HTMLElement, ElementWriter>();
 

@@ -54,10 +54,15 @@ export function channelChanged(channel: Channel): void {
     schedule();
 }
 
-/** The channels changed since the last flush; empties the list. */
-export function takeChangedChannels(): Channel[] {
-    const out = changed.slice();
+/**
+ * Calls `fn` for each channel changed since the last flush, then empties the list, without
+ * copying it. A channel that changes during the walk is appended and walked too.
+ */
+export function forEachChangedChannel(fn: (channel: Channel) => void): void {
+    for (let i = 0; i < changed.length; i++) {
+        const channel = changed[i];
+        channel.queued = false;
+        fn(channel);
+    }
     changed.length = 0;
-    for (const channel of out) channel.queued = false;
-    return out;
 }

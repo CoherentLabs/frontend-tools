@@ -1,13 +1,13 @@
 import { stagger as animeStagger } from 'animejs/utils';
 import type { AnimationParams, JSAnimation } from 'animejs';
 import { buildAnimation, createAnimation, readsCurrent, seekAnimation, toChannelValue } from './animation';
-import { checkLibrary, toAnimationDef } from './define';
+import { checkLibrary, checkVersion, toAnimationDef } from './define';
 import { resolveEase } from './easing';
 import { createTimelineRunner, trimRange, type RunnerClip, type RunnerDef, type TimelineContext, type TimelineRunner } from './timeline';
 import type {
     AnimateDef, AnimateHandle, AnimateOptions, AnimateTargets, AnimationDef, AnimationInput, ElementId, ElementSlots,
     KeyframeValue, Library, Motion, MotionData, MotionOptions, PlayEntry, PropName, SeekTarget, SlotEntryObject, SlotName,
-    TimelineBuilder, TimelineDef, TimelineTarget, TrackInput,
+    Timeline, TimelineBuilder, TimelineDef, TimelineTarget, TrackInput,
 } from './types';
 import { channelChanged, createChannel, type Channel } from './write-layer/channel';
 import { getWriter, peekWriter, type ElementWriter } from './write-layer/element-writer';
@@ -53,6 +53,9 @@ const ATTRIBUTE_SLOTS = ['show', 'hide', 'loop', 'create', 'destroy'] as const;
 
 const EMPTY_DATA: MotionData = { schemaVersion: 1 };
 
+/** How long a loop that a hide or a timeline stopped takes to ease back to the element's base. */
+const LOOP_RETURN_MS = 150;
+
 const isInline = (entry: unknown): entry is AnimationInput =>
     typeof entry === 'object' && entry !== null && 'tracks' in entry;
 
@@ -84,8 +87,10 @@ function deferred(): { promise: Promise<boolean>; settle: (completed: boolean) =
 export function createMotion(options: MotionOptions): Motion {
     // JSON imports are typed wide (LibraryJson / MotionDataJson); their contents are the same formats.
     const library = options.library as Library;
+    checkVersion('library', library);
     checkLibrary(library);
     const data = (options.data ?? EMPTY_DATA) as MotionData;
+    checkVersion('motion data', data);
     const getRoot = (): HTMLElement | null => (typeof options.root === 'function' ? options.root() : options.root) ?? null;
     const resolve = (id: ElementId): HTMLElement[] => {
         const root = getRoot();
@@ -97,7 +102,7 @@ export function createMotion(options: MotionOptions): Motion {
     const owned = new Set<Channel>();
     const locks = new Map<HTMLElement, number>();
     const timelines = new Map<string, TimelineRunner>();
-    /** Timelines built in code (`createTimeline`), stopped and released with the named ones. */
+    /** Timelines built in code (`createTimeline`) that have drawn, stopped and released with the named ones. */
     const built = new Set<TimelineRunner>();
     /** Timelines an element's own slots started, so showing or hiding it again can stop them. */
     const slotTimelines = new Map<HTMLElement, TimelineRunner[]>();
@@ -109,6 +114,35 @@ export function createMotion(options: MotionOptions): Motion {
     const suspended = new WeakMap<HTMLElement, Playback[][]>();
     const previews = new Map<HTMLElement, Playback>();
     const endListeners = new Map<string, Set<() => void>>();
+    /** Named timelines as handed out, so a handle taken before `destroy()` stops working too. */
+    const timelineHandles = new Map<string, Timeline>();
+    let destroyed = false;
+    let warnedDestroyed = false;
+
+    /** True after `destroy()`: the call does nothing. The first such call warns. */
+    function dead(): boolean {
+        if (!destroyed) return false;
+        if (!warnedDestroyed) {
+            warnedDestroyed = true;
+            console.warn('[gameface-motion] This motion instance was destroyed, so calls to it do nothing. Create a new one with createMotion().');
+        }
+        return true;
+    }
+
+    /** A timeline handle that does nothing once the instance is destroyed. */
+    function guardTimeline(runner: Timeline): Timeline {
+        return {
+            play: () => (dead() ? Promise.resolve(false) : runner.play()),
+            pause() { if (!dead()) runner.pause(); },
+            reverse() { if (!dead()) runner.reverse(); },
+            stop() { if (!dead()) runner.stop(); },
+            seek(t) { if (!dead()) runner.seek(t); },
+            finish() { if (!dead()) runner.finish(); },
+            get speed() { return runner.speed; },
+            set speed(value: number) { if (!dead()) runner.speed = value; },
+            get duration() { return runner.duration; },
+        };
+    }
 
     const idsOf = (el: HTMLElement): string[] =>
         ID_ATTRIBUTES.map((attr) => el.getAttribute(attr)).filter((id): id is string => !!id);
@@ -312,6 +346,39 @@ export function createMotion(options: MotionOptions): Motion {
         }
     }
 
+    /**
+     * A hide or a timeline stopped the loop: its properties ease back to what the element shows
+     * without it, then its values go. Nothing frozen stays on the element, and a loop that starts
+     * again starts where the element is.
+     */
+    function settleLoop(el: HTMLElement): void {
+        for (const pb of playbacksOf(el, 'loop')) {
+            pb.els = pb.els.filter((e) => e !== el);
+            const writer = writerFor(el);
+            if (!writer.has(pb.channel)) continue;
+            const props = Object.keys(pb.channel.values);
+            const back = writer.snapshot(props);
+            writer.remove(pb.channel);
+            // What the element shows without the loop.
+            const to: Record<string, number> = {};
+            for (const prop of props) {
+                const under = writer.current(prop);
+                if (typeof under !== 'string' && typeof back.values[prop] === 'number') to[prop] = under.num;
+            }
+            writer.add(back);
+            const anim = createAnimation(back.values, {
+                ...to,
+                duration: LOOP_RETURN_MS,
+                ease: 'outQuad',
+                composition: 'none',
+                onRender: () => channelChanged(back),
+                onComplete: () => writer.remove(back),
+            });
+            // Covered by a newer animation (the loop started again) or cleared: stop easing.
+            own(back, () => anim.cancel());
+        }
+    }
+
     /** Shown again while hiding: reverse the running hide from its current point. */
     function reverseInto(pb: Playback, kind: PlayKind): Promise<boolean> {
         pb.settle(false);
@@ -431,7 +498,7 @@ export function createMotion(options: MotionOptions): Motion {
                 }
                 // A hide being reversed is paused, not frozen, so a later show can reverse it on.
                 if (reversing.length) suspend(el, reversing);
-                stopEl(el, 'loop');
+                settleLoop(el);
                 stopEl(el, 'show');
                 stopEl(el, 'create');
                 const entries = slot === 'destroy' && slots?.destroy?.length ? slots.destroy : slots?.hide;
@@ -484,8 +551,15 @@ export function createMotion(options: MotionOptions): Motion {
         library,
         resolve,
         writerFor,
-        lock(el) {
+        lock(el, owner) {
+            // A newer timeline takes over the element: finished ones drop the values they hold on
+            // it, as a timeline played again drops its own. Built ones that hold nothing are forgotten.
+            for (const other of [...timelines.values(), ...built]) {
+                if (other !== owner && !other.playing) other.release(el);
+            }
+            built.forEach((other) => other !== owner && !other.holding && built.delete(other));
             if (playbacksOf(el, 'loop').length) looping.add(el);
+            settleLoop(el);
             stopEl(el);
             locks.set(el, (locks.get(el) ?? 0) + 1);
         },
@@ -503,7 +577,12 @@ export function createMotion(options: MotionOptions): Motion {
     function createTimeline(): TimelineBuilder {
         const def: RunnerDef = { tracks: [] };
         const runner = createTimelineRunner('', def, timelineContext);
-        built.add(runner);
+        const live = guardTimeline(runner);
+        /** Tracked (for clearMotion, release and destroy) from when it first draws until a newer timeline takes all its elements. */
+        const track = (): Timeline => {
+            if (!destroyed) built.add(runner);
+            return live;
+        };
         let previousEnd = 0;
         let count = 0;
 
@@ -547,20 +626,20 @@ export function createMotion(options: MotionOptions): Motion {
                     })),
                 };
             },
-            play: () => runner.play(),
-            pause: () => runner.pause(),
-            reverse: () => runner.reverse(),
-            stop: () => runner.stop(),
-            seek: (t) => runner.seek(t),
-            finish: () => runner.finish(),
+            play: () => track().play(),
+            pause: () => live.pause(),
+            reverse: () => track().reverse(),
+            stop: () => live.stop(),
+            seek: (t) => track().seek(t),
+            finish: () => track().finish(),
             get speed() {
-                return runner.speed;
+                return live.speed;
             },
             set speed(value: number) {
-                runner.speed = value;
+                live.speed = value;
             },
             get duration() {
-                return runner.duration;
+                return live.duration;
             },
         };
         return builder;
@@ -605,10 +684,11 @@ export function createMotion(options: MotionOptions): Motion {
 
         return {
             then: (onDone, onError) => done.then(onDone, onError),
-            play: () => playbacks.forEach((pb) => pb.anim.play()),
-            pause: () => playbacks.forEach((pb) => pb.anim.pause()),
-            reverse: () => playbacks.forEach(rewind),
+            play() { if (!dead()) playbacks.forEach((pb) => pb.anim.play()); },
+            pause() { if (!dead()) playbacks.forEach((pb) => pb.anim.pause()); },
+            reverse() { if (!dead()) playbacks.forEach(rewind); },
             seek(t) {
+                if (dead()) return;
                 playbacks.forEach((pb) => {
                     seekAnimation(pb.anim, t, false, pb.delay);
                     channelChanged(pb.channel);
@@ -616,6 +696,7 @@ export function createMotion(options: MotionOptions): Motion {
                 flush();
             },
             stop() {
+                if (dead()) return;
                 // Letting go of the channels cancels the tweens, ends them as interrupted and clears the values.
                 playbacks.forEach((pb) => Array.from(pb.channel.writers).forEach((w) => w.remove(pb.channel)));
                 flush();
@@ -638,7 +719,7 @@ export function createMotion(options: MotionOptions): Motion {
         flush();
     }
 
-    return {
+    const instance: Motion = {
         play(el, anim) {
             return playOn(Array.isArray(el) ? el : [el], anim, 'play');
         },
@@ -650,7 +731,7 @@ export function createMotion(options: MotionOptions): Motion {
         reverse(el) {
             playbacksOf(el).forEach(rewind);
         },
-        slot(el, slot) {
+        playSlot(el, slot) {
             return runSlot(el, slot);
         },
         trigger(name, elementId) {
@@ -663,7 +744,11 @@ export function createMotion(options: MotionOptions): Motion {
             }
             return Promise.all(runs).then((results) => results.every(Boolean));
         },
-        timeline: getTimeline,
+        timeline(name) {
+            let handle = timelineHandles.get(name);
+            if (!handle) timelineHandles.set(name, (handle = guardTimeline(getTimeline(name))));
+            return handle;
+        },
         async show(el) {
             if (el.style.display === 'none') el.style.display = '';
             return runSlot(el, 'show');
@@ -740,12 +825,50 @@ export function createMotion(options: MotionOptions): Motion {
         },
         clearMotion,
         destroy() {
+            if (destroyed) return;
             clearMotion();
             timelines.clear();
+            timelineHandles.clear();
             built.clear();
             endListeners.clear();
+            destroyed = true;
         },
     };
+
+    // After destroy() every call does nothing: promises resolve false (as if interrupted),
+    // so a late timer or handler can't bring animations back onto a closed screen.
+    const resolveFalse = () => Promise.resolve(false);
+    const whenDestroyed: Partial<Record<keyof Motion, () => unknown>> = {
+        play: resolveFalse, playSlot: resolveFalse, trigger: resolveFalse,
+        show: resolveFalse, hide: resolveFalse, transition: resolveFalse,
+        animate: deadAnimateHandle, createTimeline: deadTimeline, timeline: deadTimeline,
+        onEnd: () => () => {},
+    };
+    for (const key of Object.keys(instance) as (keyof Motion)[]) {
+        if (key === 'destroy') continue;
+        const live = instance[key] as (...args: unknown[]) => unknown;
+        (instance as unknown as Record<string, unknown>)[key] = (...args: unknown[]) => (dead() ? whenDestroyed[key]?.() : live(...args));
+    }
+    return instance;
+}
+
+function deadAnimateHandle(): AnimateHandle {
+    return {
+        then: (onDone, onError) => Promise.resolve(false).then(onDone, onError),
+        play() {}, pause() {}, reverse() {}, seek() {}, stop() {},
+    };
+}
+
+function deadTimeline(): TimelineBuilder {
+    const timeline: TimelineBuilder = {
+        add: () => timeline,
+        toJSON: () => ({ tracks: [] }),
+        play: () => Promise.resolve(false),
+        pause() {}, reverse() {}, stop() {}, seek() {}, finish() {},
+        speed: 1,
+        duration: 0,
+    };
+    return timeline;
 }
 
 let shared: Motion | null = null;

@@ -29,6 +29,12 @@ Feature: Timelines
     When it is seeked to its end
     Then play() resolves true and its elements can animate again
 
+  Scenario: Should not keep a finished timeline's values when a newer timeline plays on the same element
+    Given timelines that have finished on an element
+    When a newer timeline plays on that element
+    Then the finished timelines' values are removed from it
+    And only the newer timeline's values stay on it
+
   Scenario: Should play a paused timeline backwards from where it was paused
     Given a timeline paused at 30%
     When it is reversed

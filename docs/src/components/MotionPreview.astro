@@ -355,7 +355,7 @@ const tabs = [
 </style>
 
 <script>
-    import { animate, createMotion, defineLibrary, defineMotion } from '@gameface-motion';
+    import { animate, createMotion, defineLibrary, defineMotionData } from '@gameface-motion';
 
     // The library from step 2 of the quick start.
     const library = defineLibrary({
@@ -373,7 +373,7 @@ const tabs = [
     });
 
     // Only card-based gets a base in the 'base' demo; card-plain is left out on purpose.
-    const data = defineMotion({
+    const data = defineMotionData({
         base: {
             'card-based': { rotate: '-12deg' },
             'card-a': { rotate: '-12deg' },
@@ -393,7 +393,7 @@ const tabs = [
         const stateMotion = createMotion({
             root: stage,
             library,
-            data: defineMotion({
+            data: defineMotionData({
                 states: {
                     Tabs: {
                         duration: 250,
@@ -411,7 +411,7 @@ const tabs = [
         const fileMotion = createMotion({
             root: stage,
             library,
-            data: defineMotion({
+            data: defineMotionData({
                 elements: {
                     'pause-menu': { show: ['slide-up'], hide: ['fade-out'] },
                     'health-bar': { custom: { onDamage: ['shake'] } },

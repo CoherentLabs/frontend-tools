@@ -124,6 +124,22 @@ export function defineLibrary(animations: Record<string, AnimationInput | Animat
 const checked = new WeakSet<object>();
 
 /** Checks a library that didn't come from defineLibrary, such as a JSON file, which TypeScript never sees. */
+/** The format version this package reads. */
+const SCHEMA_VERSION = 1;
+const versionChecked = new WeakSet<object>();
+
+/**
+ * Warns once per object when a library or motion data names a format version other than the one
+ * this package reads (written by a newer or older editor). Missing means the current version.
+ */
+export function checkVersion(what: 'library' | 'motion data', source: { schemaVersion?: unknown }): void {
+    if (versionChecked.has(source)) return;
+    versionChecked.add(source);
+    const version = source.schemaVersion;
+    if (version === undefined || version === SCHEMA_VERSION) return;
+    console.warn(`[gameface-motion] The ${what} has schemaVersion ${JSON.stringify(version)}, but this version of gameface-motion reads ${SCHEMA_VERSION}. Use a gameface-motion version that matches it.`);
+}
+
 export function checkLibrary(library: Library): void {
     if (checked.has(library)) return;
     checked.add(library);
@@ -134,7 +150,7 @@ export function checkLibrary(library: Library): void {
 }
 
 /** A screen's motion data written in code: adds `schemaVersion`. */
-export function defineMotion(data: Omit<MotionData, 'schemaVersion'> & { schemaVersion?: 1 }): MotionData {
+export function defineMotionData(data: MotionData): MotionData {
     return { ...data, schemaVersion: 1 };
 }
 

@@ -52,7 +52,7 @@ describe('Motion', () => {
 
     it('Should reverse a running hide when the element is shown again', async () => {
         const result = await gf.executeScript(async () => {
-            await motion.slot(el('a1'), 'show');
+            await motion.playSlot(el('a1'), 'show');
             const hiding = motion.hide(el('a1'));
             await new Promise((resolve) => setTimeout(resolve, 80));
             const showing = motion.show(el('a1'));
@@ -317,6 +317,52 @@ describe('Motion', () => {
         assert.strictEqual(result.x, 0);
     });
 
+    it('Should do nothing and resolve false when used after destroy()', async () => {
+        const result = await gf.executeScript(async () => {
+            const warnings = [];
+            const warn = console.warn;
+            console.warn = (...args) => warnings.push(args.join(' '));
+            try {
+                // Timelines taken before destroy() are dead too.
+                const named = motion.timeline('three-clips');
+                const built = motion.createTimeline().add('c1', 'move-right');
+                const earlier = motion.animate(el('d1'), { x: [0, '40px'] }, { duration: 100, autoplay: false });
+                motion.destroy();
+                earlier.play();
+                earlier.seek(50);
+                const handle = motion.animate(el('c1'), { x: [0, '40px'] }, { duration: 100 });
+                const results = await Promise.all([
+                    motion.play(el('a1'), 'slide-up'),
+                    motion.show(el('a1')),
+                    motion.hide(el('m1')),
+                    motion.playSlot(el('h1'), 'show'),
+                    motion.trigger('onDamage'),
+                    motion.transition('Tabs', 'Audio', 'Video'),
+                    named.play(),
+                    built.play(),
+                    motion.createTimeline().add('b1', 'spin').play(),
+                    handle,
+                    earlier,
+                ]);
+                motion.seek({ animation: 'pop', el: el('e1') }, 100);
+                motion.destroy();
+                const written = ['a1', 'b1', 'c1', 'd1', 'e1', 'h1', 'm1'].filter((id) => {
+                    const styles = inline(id);
+                    return styles.hasTransform || styles.hasOpacity;
+                });
+                return { results, written, warnings, display: el('m1').style.display };
+            } finally {
+                console.warn = warn;
+            }
+        });
+
+        assert.deepStrictEqual(result.results, Array(11).fill(false));
+        assert.deepStrictEqual(result.written, []);
+        assert.notStrictEqual(result.display, 'none');
+        assert.strictEqual(result.warnings.length, 1, result.warnings.join(' | '));
+        assert(/destroy/.test(result.warnings[0]), result.warnings[0]);
+    });
+
     it("Should take the unit from a later keyframe when 'current' starts on an idle element", async () => {
         const result = await gf.executeScript(async () => {
             const warn = console.warn;
@@ -366,6 +412,42 @@ describe('Motion', () => {
 
         // pop: scale 1 → 1.5 at 100 ms → 1 at 200 ms
         assert.deepStrictEqual(scales, [1.25, 1.125, 1, 1.25]);
+    });
+
+    it('Should ease a loop back to its base when a hide stops it', async () => {
+        const result = await gf.executeScript(async () => {
+            const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+            motion.destroy();
+            const library = {
+                schemaVersion: 1,
+                animations: {
+                    'pulse': { duration: 2000, ease: 'linear', repeat: 'infinite', alternate: true, tracks: { scale: [1, 1.5] } },
+                    'fade-out': { duration: 600, ease: 'linear', tracks: { opacity: [1, 0] } },
+                },
+            };
+            const data = { schemaVersion: 1, elements: { a1: { loop: ['pulse'], hide: ['fade-out'] } } };
+            window.motion = gamefaceMotion.createMotion({ root: container(), data, library });
+            await motion.show(el('a1'));
+            while (composed('a1').scale < 1.1) await wait(16);
+            const looped = composed('a1').scale;
+            const hiding = motion.hide(el('a1'));
+            // The loop eases back during the hide; sampled every frame.
+            const samples = [];
+            let done = false;
+            hiding.then(() => (done = true));
+            while (!done) {
+                samples.push(composed('a1').scale);
+                await new Promise((resolve) => requestAnimationFrame(resolve));
+            }
+            return { looped, samples, scale: composed('a1').scale, transform: inline('a1').hasTransform };
+        });
+
+        assert(result.looped >= 1.1, `the loop got to ${result.looped}`);
+        assert.strictEqual(result.scale, 1, `samples: ${result.samples.join(' ')}`);
+        assert.strictEqual(result.transform, false);
+        // Back to 1 in steps, not in one jump, and never further out than the loop was.
+        assert(result.samples.every((v) => v <= result.looped + 0.01), `samples: ${result.samples.join(' ')}`);
+        assert(result.samples.some((v) => v > 1 && v < result.looped - 0.01), `samples: ${result.samples.join(' ')}`);
     });
 
     it('Should hide the element after its hide animation', async () => {

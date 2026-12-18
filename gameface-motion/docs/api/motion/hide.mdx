@@ -38,9 +38,12 @@ if (await motion.hide(toast)) {
 
 ## Good to know
 
-- First it stops the element's `loop` and `show` animations, leaving it where it is, so the hide
-  starts from what is on screen.
+- First it stops the element's `show` animations, leaving it where it is, so the hide starts from
+  what is on screen. A `loop` eases back to the element's base values over 150 ms while the hide
+  plays, so nothing from the loop stays frozen on the element.
 - `display: none` is set only when the hide ran to its end. If a `show` interrupts it, the element
   stays visible and the hide is reversed.
 - While a timeline plays on the element, its `hide` slot doesn't play: the element is hidden right
   away and the promise resolves to `true`.
+- To play the same animations without setting `display: none`, for example when a framework
+  removes the element, use [playSlot(el, 'hide')](/gameface-motion/api/motion/play-slot/).

@@ -39,6 +39,10 @@ Feature: Write layer
     When one animation plays on several elements
     Then every element is drawn at the same place midway and at the end
 
+  Scenario: Should move every element of a group by a percentage of its own width
+    When one animation moves several elements by a percentage
+    Then each element moves by that percentage of its own width
+
   Scenario: Should draw every element of a group back at the start on the frame a replay starts
     Given one animation playing on several elements
     When it is played again before it ends
