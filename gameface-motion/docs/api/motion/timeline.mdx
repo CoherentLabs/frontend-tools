@@ -1,0 +1,41 @@
+---
+title: 'motion.timeline()'
+sidebar:
+    label: 'timeline()'
+    order: 20
+---
+
+```ts
+motion.timeline(name: string): Timeline
+```
+
+Returns a timeline from the motion data, ready to play, pause or scrub.
+
+## Parameters
+
+| Parameter | Type | Description |
+|---|---|---|
+| `name` | `string` | The name of the timeline under `timelines` in the motion data. |
+
+## Returns
+
+A [Timeline](/gameface-motion/api/timeline/). Calling `timeline()` again with the same name returns
+the same object.
+
+It throws an error if there is no timeline with that name.
+
+## Example
+
+```ts
+const reward = motion.timeline('reward');
+
+await reward.play();
+reward.speed = 0.5;
+reward.seek(900);
+```
+
+## See also
+
+- [Timeline](/gameface-motion/api/timeline/) for everything a timeline can do
+- [createTimeline](/gameface-motion/api/motion/create-timeline/) to build one in code
+- [Timelines](/gameface-motion/concepts/timelines/)

@@ -1,0 +1,53 @@
+---
+title: 'motion.transition()'
+sidebar:
+    label: 'transition()'
+    order: 14
+---
+
+```ts
+motion.transition(group: string, from: string, to: string): Promise<boolean>
+```
+
+Animates a group of elements from one state to another, for example tabs from `'Audio'` to
+`'Video'`. The values of each state are written in the motion data under `states`.
+
+## Parameters
+
+| Parameter | Type | Description |
+|---|---|---|
+| `group` | `string` | The name of the state group in the motion data. |
+| `from` | `string` | The state the elements are in now. |
+| `to` | `string` | The state to animate to. |
+
+## Returns
+
+A `Promise<boolean>`: `true` when the transition ran to its end, `false` when it was interrupted.
+If the group isn't in the motion data, nothing happens and it resolves to `true`.
+
+## Example
+
+```ts
+let active = 'Audio';
+
+async function selectTab(to: string) {
+    const from = active;
+    active = to;
+    showState(to);                               // your code switches the classes
+    await motion.transition('Tabs', from, to);   // the library animates between them
+}
+```
+
+## Good to know
+
+- It doesn't change any classes. Your code switches the elements to the new state, and the library
+  animates the values in between. When it finishes, it removes the values it wrote, so the CSS of
+  the new state must match the values in the motion data.
+- If you call it again before the previous transition ended, the new one starts from the values on
+  screen.
+- The duration and easing come from the group, or from `pairs['From>To']` for one pair of states.
+- Elements that are part of a playing timeline are skipped.
+
+## See also
+
+- [State transitions](/gameface-motion/concepts/state-transitions/), with a full example

@@ -1,0 +1,291 @@
+---
+// Static diagrams for the gameface-motion "Relative and absolute values" page.
+// kind="relative": one tilted card, a relative rotate and an absolute rotate, as "element + animation = result".
+// kind="absolute": one relative and one absolute rotate played on three cards with different tilts.
+// kind="pipeline": the steps an animation goes through every frame, from its data to the element's style.
+// kind="flow": the parts of the library and how they reach an element; motion data drawn as optional.
+interface Props {
+    kind: 'relative' | 'absolute' | 'flow' | 'pipeline';
+}
+const { kind } = Astro.props;
+const cards = [-12, 5, 20];
+const pipeline = [
+    { title: 'animation data', code: "y: ['20px', '0px']", note: 'what to animate', stack: false },
+    { title: 'anime.js', code: 'timing · easing', note: 'when and how fast', stack: false },
+    { title: 'channels', code: '{ y: 12.4 }', note: 'plain numbers, shared', stack: false },
+    { title: 'element writer', code: 'compose', note: 'one per element', stack: true },
+    { title: 'CSS Typed OM', code: '1 write / frame', note: "the element's style", stack: true },
+];
+---
+
+<figure class="md not-content">
+    {kind === 'pipeline' && (
+        <svg viewBox="0 0 760 170" role="img" aria-label="Every frame: animation data, anime.js timing, channels with plain numbers, one element writer per element, and one CSS Typed OM write per element">
+            <defs>
+                <marker id="md-pipe-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                    <path d="M0 0L10 5L0 10z" class="md-accent-fill" />
+                </marker>
+            </defs>
+            {pipeline.map((step, i) => {
+                const x = 10 + i * 152;
+                return (
+                    <g>
+                        {step.stack && <rect class="md-box" x={x + 8} y="22" width="132" height="76" rx="8" />}
+                        {step.stack && <rect class="md-box" x={x + 4} y="26" width="132" height="76" rx="8" />}
+                        <rect class="md-box" x={x} y="30" width="132" height="76" rx="8" />
+                        <text class="md-h" x={x + 66} y="60" text-anchor="middle">{step.title}</text>
+                        <text class="md-code" x={x + 66} y="84" text-anchor="middle" font-size="11">{step.code}</text>
+                        <text class="md-label" x={x + 66} y="130" text-anchor="middle">{step.note}</text>
+                        {i < pipeline.length - 1 && <path class="md-arrow" d={`M${x + (step.stack ? 142 : 136)} 68H${x + 150}`} marker-end="url(#md-pipe-arrow)" />}
+                    </g>
+                );
+            })}
+            <path class="md-dash-arrow" d="M10 152H742" />
+            <text class="md-muted" x="376" y="166" text-anchor="middle" font-size="11">every frame</text>
+        </svg>
+    )}
+
+    {kind === 'flow' && (
+        <svg viewBox="0 0 760 372" role="img" aria-label="Two ways to animate an element. Inline: animate() plays on the element directly. Reusable: a library goes into createMotion, which plays on the element; motion data is an optional input of createMotion">
+            <defs>
+                <marker id="md-flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                    <path d="M0 0L10 5L0 10z" class="md-accent-fill" />
+                </marker>
+                <marker id="md-flow-arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                    <path d="M0 0L10 5L0 10z" class="md-muted-fill" />
+                </marker>
+            </defs>
+
+            <rect class="md-group" x="10" y="14" width="566" height="90" rx="10" />
+            <text class="md-group-label" x="24" y="34">1 · Inline</text>
+            <rect class="md-box" x="24" y="48" width="176" height="40" rx="20" />
+            <text class="md-code" x="112" y="73" text-anchor="middle">animate()</text>
+            <path class="md-arrow" d="M200 68H596" marker-end="url(#md-flow-arrow)" />
+
+            <rect class="md-group" x="10" y="116" width="566" height="246" rx="10" />
+            <text class="md-group-label" x="24" y="136">2 · Reusable</text>
+
+            <rect class="md-box" x="24" y="150" width="176" height="130" rx="8" />
+            <text class="md-h" x="40" y="174">library</text>
+            {['slide-up', 'fade-out', 'shake'].map((name, i) => (
+                <g>
+                    <rect class="md-chip" x="40" y={186 + i * 30} width="144" height="24" rx="4" />
+                    <text class="md-code" x="52" y={203 + i * 30}>{name}</text>
+                </g>
+            ))}
+            <path class="md-arrow" d="M200 215H266" marker-end="url(#md-flow-arrow)" />
+
+            <rect class="md-dash" x="24" y="292" width="176" height="62" rx="8" />
+            <text class="md-muted" x="40" y="312">data (optional)</text>
+            <text class="md-muted-code" x="40" y="330">base · states</text>
+            <text class="md-muted-code" x="40" y="346">slots · timelines</text>
+            <path class="md-dash-arrow" d="M200 323H234V310H266" marker-end="url(#md-flow-arrow-muted)" />
+
+            <rect class="md-box" x="270" y="150" width="210" height="190" rx="8" />
+            <text class="md-h" x="286" y="174">createMotion</text>
+            <rect class="md-chip" x="286" y="186" width="178" height="24" rx="4" />
+            <text class="md-code" x="298" y="203">root</text>
+            {['play', 'show', 'hide', 'stop', 'destroy'].map((name, i) => (
+                <g>
+                    <rect class="md-chip md-chip-accent" x={286 + (i % 2) * 92} y={226 + Math.floor(i / 2) * 30} width="86" height="24" rx="4" />
+                    <text class="md-code" x={329 + (i % 2) * 92} y={243 + Math.floor(i / 2) * 30} text-anchor="middle">{name}</text>
+                </g>
+            ))}
+            <path class="md-arrow" d="M480 245H596" marker-end="url(#md-flow-arrow)" />
+
+            <rect class="md-box" x="600" y="14" width="136" height="348" rx="8" />
+            <text class="md-h" x="668" y="40" text-anchor="middle">element</text>
+            <rect class="md-ghost" x="618" y="172" width="32" height="32" rx="4" />
+            <path class="md-arrow" d="M656 188H676" marker-end="url(#md-flow-arrow)" />
+            <rect class="md-el" x="682" y="166" width="44" height="44" rx="4" transform="rotate(-10 704 188)" />
+        </svg>
+    )}
+
+    {kind === 'relative' && (
+        <svg viewBox="0 0 760 300" role="img" aria-label="A card tilted by -12 degrees plays rotate +10 degrees and ends at -2 degrees; with an absolute rotate to 0 degrees it ends straight">
+            <text class="md-col" x="150" y="28" text-anchor="middle">The element</text>
+            <text class="md-col" x="380" y="28" text-anchor="middle">The animation</text>
+            <text class="md-col" x="610" y="28" text-anchor="middle">What you see</text>
+
+            <text class="md-h" x="24" y="64">Relative (the default)</text>
+            <rect class="md-el" x="128" y="80" width="44" height="66" rx="4" transform="rotate(-12 150 113)" />
+            <text class="md-label" x="150" y="172" text-anchor="middle">tilted -12° by its CSS</text>
+            <text class="md-op" x="265" y="122" text-anchor="middle">+</text>
+            <text class="md-code" x="380" y="110" text-anchor="middle">rotate: ['0deg', '10deg']</text>
+            <text class="md-label" x="380" y="132" text-anchor="middle">turn 10° further</text>
+            <text class="md-op" x="495" y="122" text-anchor="middle">=</text>
+            <rect class="md-ghost" x="588" y="80" width="44" height="66" rx="4" transform="rotate(-12 610 113)" />
+            <rect class="md-el" x="588" y="80" width="44" height="66" rx="4" transform="rotate(-2 610 113)" />
+            <text class="md-strong" x="610" y="172" text-anchor="middle">-12° + 10° = -2°</text>
+
+            <line class="md-sep" x1="24" y1="196" x2="736" y2="196" />
+
+            <text class="md-h" x="24" y="226">Absolute</text>
+            <rect class="md-el" x="128" y="216" width="44" height="66" rx="4" transform="rotate(-12 150 249)" />
+            <text class="md-op" x="265" y="258" text-anchor="middle">+</text>
+            <text class="md-code" x="380" y="246" text-anchor="middle">rotate: absolute, to '0deg'</text>
+            <text class="md-label" x="380" y="268" text-anchor="middle">end at 0°, whatever the tilt</text>
+            <text class="md-op" x="495" y="258" text-anchor="middle">=</text>
+            <rect class="md-ghost" x="588" y="216" width="44" height="66" rx="4" transform="rotate(-12 610 249)" />
+            <rect class="md-el" x="588" y="216" width="44" height="66" rx="4" />
+            <text class="md-strong" x="680" y="254">0°</text>
+        </svg>
+    )}
+
+    {kind === 'absolute' && (
+        <svg viewBox="0 0 760 330" role="img" aria-label="A relative rotate turns three tilted cards by the same amount; an absolute rotate makes all three straight">
+            <text class="md-h" x="24" y="34">Before</text>
+            <text class="md-h" x="24" y="144">Relative: rotate +10°</text>
+            <text class="md-h" x="24" y="254">Absolute: rotate to 0°</text>
+            {cards.map((angle, i) => {
+                const cx = 330 + i * 160;
+                return (
+                    <g>
+                        <rect class="md-el" x={cx - 18} y="22" width="36" height="56" rx="4" transform={`rotate(${angle} ${cx} 50)`} />
+                        <text class="md-label" x={cx} y="100" text-anchor="middle">base {angle}°</text>
+
+                        <rect class="md-ghost" x={cx - 18} y="132" width="36" height="56" rx="4" transform={`rotate(${angle} ${cx} 160)`} />
+                        <rect class="md-el" x={cx - 18} y="132" width="36" height="56" rx="4" transform={`rotate(${angle + 10} ${cx} 160)`} />
+                        <text class="md-strong" x={cx} y="210" text-anchor="middle">{angle + 10}°</text>
+
+                        <rect class="md-ghost" x={cx - 18} y="242" width="36" height="56" rx="4" transform={`rotate(${angle} ${cx} 270)`} />
+                        <rect class="md-el" x={cx - 18} y="242" width="36" height="56" rx="4" />
+                        <text class="md-strong" x={cx} y="320" text-anchor="middle">0°</text>
+                    </g>
+                );
+            })}
+            <text class="md-note" x="24" y="166">each card turns 10° further</text>
+            <text class="md-note" x="24" y="276">every card ends straight</text>
+        </svg>
+    )}
+    {(kind === 'relative' || kind === 'absolute') && <figcaption>Dashed outline: the element before the animation. Filled: the result.</figcaption>}
+</figure>
+
+<style>
+    .md {
+        margin-block: 1rem 1.5rem;
+    }
+    .md svg {
+        display: block;
+        width: 100%;
+        height: auto;
+        font-size: 13px;
+    }
+    .md figcaption {
+        margin-top: 0.4rem;
+        font-size: var(--sl-text-xs);
+        color: var(--sl-color-gray-3);
+    }
+    .md-panel {
+        fill: none;
+        stroke: var(--sl-color-gray-5);
+    }
+    .md-el {
+        fill: var(--sl-color-accent);
+        fill-opacity: 0.2;
+        stroke: var(--sl-color-accent);
+        stroke-width: 2;
+    }
+    .md-ghost {
+        fill: none;
+        stroke: var(--sl-color-gray-3);
+        stroke-width: 1.25;
+        stroke-dasharray: 4 3;
+    }
+    .md-solid {
+        fill: var(--sl-color-white);
+    }
+    .md-arrow {
+        fill: none;
+        stroke: var(--sl-color-accent);
+        stroke-width: 1.25;
+    }
+    .md-accent-fill {
+        fill: var(--sl-color-accent);
+    }
+    .md-h {
+        fill: var(--sl-color-white);
+        font-weight: 600;
+        font-size: 14px;
+    }
+    .md-label {
+        fill: var(--sl-color-gray-2);
+        font-size: 12px;
+    }
+    .md-strong {
+        fill: var(--sl-color-white);
+        font-weight: 600;
+        font-size: 12px;
+    }
+    .md-col {
+        fill: var(--sl-color-gray-3);
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+    }
+    .md-op {
+        fill: var(--sl-color-gray-2);
+        font-size: 28px;
+    }
+    .md-code {
+        fill: var(--sl-color-accent-high);
+        font-family: var(--sl-font-mono);
+        font-size: 13px;
+    }
+    .md-sep {
+        stroke: var(--sl-color-gray-5);
+    }
+    .md-group {
+        fill: var(--sl-color-accent);
+        fill-opacity: 0.04;
+        stroke: var(--sl-color-accent);
+        stroke-opacity: 0.45;
+    }
+    .md-group-label {
+        fill: var(--sl-color-accent-high);
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+    }
+    .md-box {
+        fill: var(--sl-color-gray-6);
+        stroke: var(--sl-color-gray-4);
+    }
+    .md-chip {
+        fill: var(--sl-color-gray-5);
+    }
+    .md-chip-accent {
+        fill: var(--sl-color-accent);
+        fill-opacity: 0.2;
+        stroke: var(--sl-color-accent);
+    }
+    .md-dash {
+        fill: none;
+        stroke: var(--sl-color-gray-3);
+        stroke-dasharray: 5 4;
+    }
+    .md-dash-arrow {
+        fill: none;
+        stroke: var(--sl-color-gray-3);
+        stroke-width: 1.25;
+        stroke-dasharray: 4 3;
+    }
+    .md-muted-fill {
+        fill: var(--sl-color-gray-3);
+    }
+    .md-muted {
+        fill: var(--sl-color-gray-3);
+        font-size: 13px;
+        font-weight: 600;
+    }
+    .md-muted-code {
+        fill: var(--sl-color-gray-3);
+        font-family: var(--sl-font-mono);
+        font-size: 12px;
+    }
+    .md-note {
+        fill: var(--sl-color-gray-3);
+        font-size: 12px;
+    }
+</style>

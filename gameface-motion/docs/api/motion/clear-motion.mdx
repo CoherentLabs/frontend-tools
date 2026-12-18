@@ -1,0 +1,33 @@
+---
+title: 'motion.clearMotion()'
+sidebar:
+    label: 'clearMotion()'
+    order: 41
+---
+
+```ts
+motion.clearMotion(): void
+```
+
+Stops everything the instance plays and removes every style it wrote, so the elements look as they
+did before any animation. The instance can still be used afterwards.
+
+## Example
+
+```ts
+// Reset the screen before playing the intro again:
+motion.clearMotion();
+await motion.timeline('intro').play();
+```
+
+## Good to know
+
+- The promises of everything it stopped resolve to `false`.
+- It stops timelines and slot animations as well as animations started with `play` and `animate`.
+- Only the properties the library animated are removed from the `style` attribute. Classes, and
+  inline styles of properties it never animated, stay as they are.
+
+## See also
+
+- [destroy](/gameface-motion/api/motion/destroy/)
+- [Cleanup and frameworks](/gameface-motion/concepts/cleanup/)

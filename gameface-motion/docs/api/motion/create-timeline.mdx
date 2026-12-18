@@ -1,0 +1,60 @@
+---
+title: 'motion.createTimeline()'
+sidebar:
+    label: 'createTimeline()'
+    order: 21
+---
+
+```ts
+motion.createTimeline(): TimelineBuilder
+```
+
+Starts a timeline built in code. Add clips to it with `add()`, then play it like any other
+[timeline](/gameface-motion/api/timeline/).
+
+## Returns
+
+A `TimelineBuilder`: a [Timeline](/gameface-motion/api/timeline/) with two more methods.
+
+### add(target, animation, options?)
+
+Adds one clip and returns the builder, so calls can be chained.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `target` | `string \| HTMLElement \| () => HTMLElement` | The element: its `data-gf-id`, the element itself, or a function that returns it when the timeline starts. |
+| `animation` | `string \| AnimationInput` | A library name, or an animation written inline. |
+| `options` | `TimelineAddOptions` | Optional clip settings, see below. |
+
+| Option | Description |
+|---|---|
+| `at` | When the clip starts: milliseconds from the start (`400`), or relative to the end of the clip added before it (`'+=100'`, `'-=100'`). Without it, the clip starts where the previous one ends; the first clip starts at `0`. |
+| `duration` | Stretches or shortens the animation for this clip. |
+| `trim` | Plays only part of the animation: `{ start, end }` in the animation's own milliseconds. A plain number means `{ end }`. |
+| `ease` | Replaces the animation's easing for this clip. |
+| `hold` | Whether the element keeps the clip's values outside its time: `'after'` (default), `'before'`, `'both'` or `'none'`. |
+| `blend` | `'replace'` (default) or `'add'`, for clips that overlap on one element. |
+| `stagger` | Plays the clip on the target's **children**, one after another: milliseconds between them, or `{ each, from }` where `from` is `'first'`, `'last'`, `'center'` or `'random'`. The children are taken when the timeline starts. |
+
+### toJSON()
+
+Returns the timeline as motion data, so you can save it under `timelines`. It throws if a target
+has no `data-gf-id` or an animation is inline, because motion data refers to both by name.
+
+## Example
+
+```ts
+const intro = motion.createTimeline()
+    .add('logo', 'fade-in')
+    .add('title', 'slide-up', { at: '-=100' })
+    .add('buttons', 'pop', { stagger: 60 });
+
+await intro.play();
+```
+
+## Good to know
+
+- [onEnd](/gameface-motion/api/motion/on-end/) isn't called for a timeline built in code, because
+  it has no name. Use the promise of `play()` instead.
+- It is stopped by [clearMotion](/gameface-motion/api/motion/clear-motion/) and
+  [destroy](/gameface-motion/api/motion/destroy/) like the named timelines.

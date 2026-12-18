@@ -1,0 +1,11 @@
+{
+    "compilerOptions": {
+        "types": [
+            "mocha"
+        ]
+    },
+    "include": [
+        "./tests",
+        "../e2e/types"
+    ]
+}

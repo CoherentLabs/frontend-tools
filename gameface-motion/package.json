@@ -1,0 +1,51 @@
+{
+  "name": "gameface-motion",
+  "version": "1.0.0",
+  "description": "Framework-free animation runtime for Gameface: plays declarative JSON animations on anime.js timing through a CSS Typed OM write layer, with timelines and seek.",
+  "main": "dist/gameface-motion.js",
+  "module": "esm/gameface-motion.js",
+  "types": "dist/types/gameface-motion.d.ts",
+  "files": [
+    "dist",
+    "esm",
+    "README.md"
+  ],
+  "scripts": {
+    "publish:package": "npm i&&npm run build&&npm publish",
+    "build": "npm run build:esm && npm run build:umd",
+    "build:esm": "vite build",
+    "build:umd": "node scripts/build-umd.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node scripts/build-umd.mjs --test && node ./tests/index.js --port=54322"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/types/gameface-motion.d.ts",
+      "import": "./esm/gameface-motion.js",
+      "require": "./dist/gameface-motion.js"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/CoherentLabs/frontend-tools/tree/master/gameface-motion"
+  },
+  "keywords": [
+    "Gameface",
+    "animation",
+    "anime.js",
+    "Typed OM"
+  ],
+  "author": "CoherentLabs",
+  "license": "ISC",
+  "dependencies": {
+    "animejs": "^4.5.0"
+  },
+  "devDependencies": {
+    "@types/mocha": "^10.0.10",
+    "dotenv": "^17.2.0",
+    "http-server": "^14.1.1",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.1",
+    "vite-plugin-dts": "^4.5.4"
+  }
+}
