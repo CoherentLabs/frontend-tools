@@ -88,7 +88,7 @@ export type InstallResult = {
   command: 'add' | 'update';
   release: string;
   /** Everything newly recorded in package.json: the roots and any dependency that was missing or older. */
-  installed: { id: string; name: string; version: string; action: 'add' | 'update'; editsOverwritten?: true }[];
+  installed: { id: string; name: string; version: string; action: 'add' | 'update'; editsOverwritten?: true | null }[];
   skipped: { name: string; reason: SkipReason }[];
   failed: { name: string; reason: 'unknown' }[];
   /** Files written this run, with the hash the registry gives for them. */

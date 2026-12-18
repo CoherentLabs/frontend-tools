@@ -81,6 +81,23 @@ function reportJsonError(code: ErrorCode, message: string) {
   if (JSON_MODE) printJson({ ok: false, error: { code, message } });
 }
 
+/** Stops the run before anything is written: Ctrl+C at a question, or a question with no terminal to answer it. */
+class Abort extends Error {}
+
+/** Asks a question. With no terminal, or on Ctrl+C, the whole run stops. */
+async function ask<T>(prompt: () => Promise<T | symbol>): Promise<T> {
+  if (!process.stdin.isTTY) {
+    ui.log.error('This needs an answer, but there is no terminal. Pass --yes to go ahead without questions.');
+    throw new Abort();
+  }
+  const answer = await prompt();
+  if (isCancel(answer)) {
+    ui.cancel('Aborted.');
+    throw new Abort();
+  }
+  return answer;
+}
+
 async function fetchRegistry(release?: string): Promise<Registry> {
   const res = await fetch(registryUrl(release));
   if (!res.ok) throw new Error(`${release ? `v${release}: ` : ''}${res.status} ${res.statusText}`);
@@ -102,7 +119,10 @@ async function fetchRegistries(installedComponents: PackageJsonInfo['installedCo
 
     await Promise.all([...recorded].map(async release => {
       if (release === null || releases.has(release)) return;
-      releases.set(release, await fetchRegistry(release));
+      // Only the latest registry is required. Without an older one, edits against it can't be checked.
+      try {
+        releases.set(release, await fetchRegistry(release));
+      } catch {}
     }));
 
     spin.stop(`Gameface UI v${registry.version}`);
@@ -200,7 +220,8 @@ function validateInput(command: string, names: string[]): Command | null {
 /**
  * Whether an installed component's own files differ from what its recorded
  * release shipped. A deleted file counts as an edit. null when that can't be
- * checked: a plain-version entry has no release to compare with.
+ * checked: a plain-version entry has no release to compare with, or its
+ * release's registry couldn't be fetched.
  */
 function isEdited(ctx: Context, name: string): boolean | null {
   const { releases, pkg: { installedComponents, pkgPath } } = ctx;
@@ -211,7 +232,8 @@ function isEdited(ctx: Context, name: string): boolean | null {
   // `track` records a component whose files matched no release as plain 0.0.0
   if (release === null) return version === '0.0.0' ? true : null;
 
-  const entries = releases.get(release)!.entries;
+  const entries = releases.get(release)?.entries;
+  if (!entries) return null;
   const id = findComponentId(installedName, entries);
   if (!id) return null;
 
@@ -220,18 +242,18 @@ function isEdited(ctx: Context, name: string): boolean | null {
 
 /**
  * The edits writing `rootId` would overwrite: the ids of edited components in
- * its closure, and whether any of them can't be checked.
+ * its closure, and of the ones whose edits can't be checked.
  */
-function editsOf(ctx: Context, rootId: string): { edited: string[]; unchecked: boolean } {
+function editsOf(ctx: Context, rootId: string): { edited: string[]; unchecked: string[] } {
   const edited: string[] = [];
-  let unchecked = false;
+  const unchecked: string[] = [];
 
   for (const id of closureOf(ctx.entries, [rootId])) {
     const entry = ctx.entries[id];
     if (entry.kind === 'lib') continue;
 
     const state = isEdited(ctx, entry.name);
-    if (state === null) unchecked = true;
+    if (state === null) unchecked.push(id);
     else if (state) edited.push(id);
   }
 
@@ -259,8 +281,30 @@ async function decideAdd(ctx: Context, name: string): Promise<Decision> {
   if (!id) return notInRegistry(ctx, name);
 
   const installedName = findInstalledComponent(installedComponents, name);
-  // Not installed -> Add
-  if (!installedName) return { status: 'install', name, id, action: 'add' };
+  // Not installed -> Add, but its dependencies may be installed and edited
+  if (!installedName) {
+    if (!ctx.yes) {
+      const { edited, unchecked: maybeEdited } = editsOf(ctx, id);
+      // A dependency already matching the latest release isn't written, so its edits don't matter
+      const root = path.dirname(ctx.pkg.pkgPath);
+      const unchecked = maybeEdited.filter(depId => !allFilesMatch(root, entries[depId].files));
+      const names = (ids: string[]) => ids.map(depId => entries[depId].name).join(', ');
+
+      let message = '';
+      if (edited.length > 0) {
+        message = `Adding ${name} overwrites local edits in ${names(edited)}. Add it anyway?`;
+      } else if (unchecked.length > 0) {
+        message = `Adding ${name} updates ${names(unchecked)}, whose edits can't be checked. Add it anyway?`;
+      }
+
+      if (message && !(await ask(() => confirm({ message, initialValue: false })))) {
+        ui.log.warn(`Skipped ${name}.`);
+        return { status: 'skip', name, reason: 'declined' };
+      }
+    }
+
+    return { status: 'install', name, id, action: 'add' };
+  }
 
   // Already installed? Compare versions
   const currVer = recordOf(installedComponents[installedName]).version;
@@ -274,21 +318,22 @@ async function decideAdd(ctx: Context, name: string): Promise<Decision> {
   if (!ctx.yes) {
     const { edited, unchecked } = editsOf(ctx, id);
     const hasEdits = edited.length > 0;
+    const hasUnchecked = unchecked.length > 0;
 
     let message = `${name} is installed at v${currVer}. Update to v${remoteVer}?`;
     if (hasEdits) {
       message = `${name} is installed at v${currVer} and has local edits. Update to v${remoteVer} and overwrite them?`;
-    } else if (unchecked) {
+    } else if (hasUnchecked) {
       message = `${name} is installed at v${currVer}, and its edits can't be checked. Update to v${remoteVer}?`;
     }
 
-    const shouldUpdate = await confirm({
+    const shouldUpdate = await ask(() => confirm({
       message,
       // Overwriting edits, or edits that can't be checked, is never the default
-      initialValue: !(hasEdits || unchecked),
-    });
+      initialValue: !(hasEdits || hasUnchecked),
+    }));
 
-    if (isCancel(shouldUpdate) || !shouldUpdate) {
+    if (!shouldUpdate) {
       ui.log.warn(`Skipped ${name}.`);
       return { status: 'skip', name, reason: 'declined' };
     }
@@ -308,11 +353,11 @@ async function decideUpdate(ctx: Context, name: string): Promise<Decision> {
 
   if (!installedName) {
     if (!ctx.yes) {
-      const shouldInstall = await confirm({
+      const shouldInstall = await ask(() => confirm({
         message: `${name} is not installed. Do you wish to add it now?`,
-      });
+      }));
 
-      if (isCancel(shouldInstall) || !shouldInstall) {
+      if (!shouldInstall) {
         ui.log.warn(`Skipped ${name}.`);
         return { status: 'skip', name, reason: 'declined' };
       }
@@ -351,12 +396,15 @@ async function confirmOverwrites(ctx: Context, decisions: Decision[]): Promise<D
   const installs = decisions.filter((d): d is InstallDecision => d.status === 'install');
   const closures = new Map(installs.map(d => [d.id, closureOf(ctx.entries, [d.id])]));
   const bringsAlong = (d: InstallDecision, id: string) => d.id !== id && closures.get(d.id)!.includes(id);
-  const folded = new Set(installs.filter(d => installs.some(o => bringsAlong(o, d.id))).map(d => d.id));
+  // Of two targets that bring each other along (Grid and GridTile), the first one keeps the row
+  const folded = new Set(installs
+    .filter((d, i) => installs.some((o, j) => bringsAlong(o, d.id) && (!bringsAlong(d, o.id) || j < i)))
+    .map(d => d.id));
 
   const rows = installs
     .filter(d => !folded.has(d.id))
     .map(d => ({ d, ...editsOf(ctx, d.id) }))
-    .filter(r => r.edited.length > 0 || r.unchecked);
+    .filter(r => r.edited.length > 0 || r.unchecked.length > 0);
   if (rows.length === 0) return decisions;
 
   const label = ({ d, edited }: typeof rows[number]) => {
@@ -365,13 +413,12 @@ async function confirmOverwrites(ctx: Context, decisions: Decision[]): Promise<D
     return `${d.name} (edits in ${edited.map(id => ctx.entries[id].name).join(', ')})`;
   };
 
-  const picked = await multiselect({
+  const pickedIds = await ask(() => multiselect({
     message: 'Updating these overwrites local edits. Pick the ones to update:',
     options: rows.map(r => ({ value: r.d.id, label: label(r) })),
     initialValues: [],
     required: false,
-  });
-  const pickedIds = isCancel(picked) ? [] : picked;
+  }));
 
   const declined = new Set(rows.map(r => r.d.id).filter(id => !pickedIds.includes(id)));
   const kept = installs.filter(d => !folded.has(d.id) && !declined.has(d.id));
@@ -405,11 +452,17 @@ function runDiskOperation<T>(op: () => T): T {
 }
 
 /**
- * Installs `rootIds` and everything they depend on. `edited`: ids of components
- * with local edits, found before anything is written. `currentIds` are up to
- * date, so their files are left alone, but npm packages they need are still installed.
+ * Installs `rootIds` and everything they depend on. `edits`: ids of components
+ * with local edits, and of ones whose edits can't be checked, found before
+ * anything is written. `currentIds` are up to date, so their files are left
+ * alone, but npm packages they need are still installed.
  */
-async function resolve(ctx: Context, rootIds: string[], edited: Set<string>, currentIds: string[] = []): Promise<ResolveResult> {
+async function resolve(
+  ctx: Context,
+  rootIds: string[],
+  edits: { edited: Set<string>; unchecked: Set<string> },
+  currentIds: string[] = [],
+): Promise<ResolveResult> {
   const {
     entries,
     pkg: { installedComponents, packageJson, pkgPath, indent },
@@ -521,12 +574,19 @@ async function resolve(ctx: Context, rootIds: string[], edited: Set<string>, cur
   }
 
   // An edited component counts as overwritten only once a file of it was actually written
-  const overwritten = componentsToCopy.filter(id => edited.has(id) && changedComponents.has(id));
+  const changedOf = (ids: Set<string>) => componentsToCopy.filter(id => ids.has(id) && changedComponents.has(id));
+  const overwritten = changedOf(edits.edited);
+  const replaced = changedOf(edits.unchecked);
   for (const entry of installed) {
     if (overwritten.includes(entry.id)) entry.editsOverwritten = true;
+    if (replaced.includes(entry.id)) entry.editsOverwritten = null;
   }
+  const names = (ids: string[]) => ids.map(id => entries[id].name).join(', ');
   if (overwritten.length > 0) {
-    ui.log.warn(`Overwrote local edits in ${overwritten.map(id => entries[id].name).join(', ')}.`);
+    ui.log.warn(`Overwrote local edits in ${names(overwritten)}.`);
+  }
+  if (replaced.length > 0) {
+    ui.log.warn(`Replaced files in ${names(replaced)}; ${replaced.length === 1 ? 'its' : 'their'} local edits couldn't be checked.`);
   }
 
   // Only roots that actually changed count against the total.
@@ -686,7 +746,11 @@ async function handleInstall(ctx: Context): Promise<Outcome> {
     ? [findComponentId(d.name, entries)!]
     : []);
   // Before anything is written, so the edits can still be seen
-  const edited = new Set(rootIds.flatMap(id => editsOf(ctx, id).edited));
+  const rootEdits = rootIds.map(id => editsOf(ctx, id));
+  const edits = {
+    edited: new Set(rootEdits.flatMap(e => e.edited)),
+    unchecked: new Set(rootEdits.flatMap(e => e.unchecked)),
+  };
   const result: InstallResult = {
     ok: true,
     command: command === 'add' ? 'add' : 'update',
@@ -701,7 +765,7 @@ async function handleInstall(ctx: Context): Promise<Outcome> {
 
   if (rootIds.length > 0 || currentIds.length > 0) {
     try {
-      Object.assign(result, await resolve(ctx, rootIds, edited, currentIds));
+      Object.assign(result, await resolve(ctx, rootIds, edits, currentIds));
     } catch (err: any) {
       const message = err.message ?? String(err);
       ui.log.error(message);
@@ -751,7 +815,7 @@ async function listReleases(): Promise<string[]> {
 function allFilesMatch(root: string, files: { path: string; hash: string }[]): boolean {
   return files.every(file => {
     const localPath = path.join(root, file.path);
-    return fs.existsSync(localPath) && matchesHash(localPath, file.hash);
+    return fs.existsSync(localPath) && runDiskOperation(() => matchesHash(localPath, file.hash));
   });
 }
 
@@ -835,6 +899,15 @@ async function handleTrack(ctx: Context): Promise<Outcome> {
 
     // doesn't match the latest release: maybe an older one
     if (info.missing.length > 0 || info.differ.length > 0) {
+      // A plain version that is already the latest: edited, not outdated, so `update` leaves it alone
+      if (recordedName && installedComponents[recordedName] === data.version) {
+        installedComponents[key] = { version: data.version, release: registry.version };
+        recorded.push({ id, name: data.name, version: data.version, release: registry.version, matches: false });
+        ui.log.warn(`${data.name} is at the latest version (v${data.version}) and has local edits.`);
+        upToDate++;
+        continue;
+      }
+
       let match: Awaited<ReturnType<typeof findOlderRelease>>;
       try {
         match = await findOlderRelease(ctx, data.name, olderReleases);
@@ -896,20 +969,28 @@ async function handleTrack(ctx: Context): Promise<Outcome> {
     return { code: 0, result };
   }
 
+  // Updating also writes their dependencies: name the edited ones the warnings above didn't
+  const editedDeps = [...new Set(needUpdate.flatMap(name => editsOf(ctx, findComponentId(name, entries)!).edited))]
+    .map(depId => entries[depId].name!)
+    .filter(name => !needUpdate.includes(name));
+  const updateHint = editedDeps.length > 0
+    ? `Overwrites component files, and the local edits in ${editedDeps.join(', ')}`
+    : 'Overwrites component files';
+
   const options = [
     { value: 'record', label: 'Record versions only', hint: 'Writes component versions to package.json' },
-    ...(needUpdate.length > 0 ? [{ value: 'update', label: 'Record and update now', hint: 'Overwrites component files' }] : []),
+    ...(needUpdate.length > 0 ? [{ value: 'update', label: 'Record and update now', hint: updateHint }] : []),
     { value: 'cancel', label: 'Cancel', hint: 'Abort the operation' },
   ]
 
   ui.log.message(`Detected ${needUpdate.length} component${plural(needUpdate.length)} to update and ${upToDate} component${plural(upToDate)} up to date.`);
 
-  const action = yes ? 'record' : await select({
+  const action = yes ? 'record' : await ask(() => select({
     message: `Record ${needUpdate.length + upToDate} component${plural(needUpdate.length + upToDate)}?`,
     options
-  });
+  }));
 
-  if (isCancel(action) || action === 'cancel') {
+  if (action === 'cancel') {
     ui.cancel('Aborted.');
     return { code: 1 };
   }
@@ -994,20 +1075,21 @@ async function bootStrap(): Promise<Boot> {
 }
 
 async function runCommand(ctx: Context): Promise<Outcome> {
-  switch (ctx.command) {
-    case 'track':
-      try {
-        return await handleTrack(ctx);
-      } catch (err) {
-        if (!(err instanceof WriteError)) throw err;
-        ui.log.error(err.message);
-        ui.outro('Tracking failed.');
-        reportJsonError('write-failed', err.message);
-        return { code: 1 };
-      }
-    case 'status': return handleStatus(ctx);
-    case 'add':
-    case 'update': return handleInstall(ctx);
+  try {
+    switch (ctx.command) {
+      case 'track': return await handleTrack(ctx);
+      case 'status': return handleStatus(ctx);
+      case 'add':
+      case 'update': return await handleInstall(ctx);
+    }
+  } catch (err) {
+    // `ask` has already said why
+    if (err instanceof Abort) return { code: 1 };
+    if (!(err instanceof WriteError)) throw err;
+    ui.log.error(err.message);
+    ui.outro(ctx.command === 'track' ? 'Tracking failed.' : 'Failed.');
+    reportJsonError('write-failed', err.message);
+    return { code: 1 };
   }
 }
 

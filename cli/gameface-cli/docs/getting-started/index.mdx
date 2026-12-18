@@ -82,7 +82,7 @@ The command updates files related just to Gameface UI components in your project
 
 Only files whose contents differ from the published version are written. A component that is out of date by a single file produces a single-file diff rather than a rewrite of the whole component and everything it depends on, so what you review afterwards is what actually changed.
 
-If an update would overwrite your local edits, `update` asks first: one list of those components, none picked, and the ones you leave unpicked are skipped. A component whose edits can't be checked (recorded by an older CLI) is listed too. With `--yes` or `--json` it overwrites without asking and says which components it overwrote.
+If an update would overwrite your local edits, `update` asks first: one list of those components, none picked, and the ones you leave unpicked are skipped. A component whose edits can't be checked (recorded by an older CLI) is listed too. With `--yes` or `--json` it overwrites without asking and says which components it overwrote. Ctrl+C at any question stops the command without changing anything, and with no terminal to answer in (as in CI) the command stops and asks you to pass `--yes`.
 
 :::tip[See what changed]
 Commit before you update, then review the result with `git diff`. It shows exactly what the update replaced, including any local edits it overwrote, and lets you bring back the ones you want to keep.
@@ -102,7 +102,7 @@ It compares each component's files against every Gameface UI release and sorts i
 | --- | --- | --- |
 | Up to date | Every file matches the latest release | its version and the latest release |
 | Behind | Every file matches an older release | that release's version and that release |
-| Edited | Its files match no release | `0.0.0`, so `update` picks it up |
+| Edited | Its files match no release | `0.0.0`, so `update` picks it up. If it was already recorded at the latest version, that version and the latest release, so `update` leaves it alone |
 | Not installed | None of its files are present | nothing |
 
 Anything recorded as `0.0.0` counts as edited, so the next `update` asks before restoring it to the published version.
@@ -114,7 +114,7 @@ Projects scaffolded by a recent `create-gameface-app` already have their compone
 :::
 
 :::caution[Very old projects]
-`track` can only match releases that publish a component registry, which started with Gameface UI v3.3.0. A component installed from an earlier release matches none of them, so it is recorded as `0.0.0` and reported as edited even if you never touched it. Commit first, and after `update` check `git diff` for anything of yours it replaced.
+`track` can only match releases that publish a component registry, which started with Gameface UI v3.2.0. A component installed from an earlier release matches none of them, so it is recorded as `0.0.0` and reported as edited even if you never touched it. Commit first, and after `update` check `git diff` for anything of yours it replaced.
 :::
 
 ### `status`
@@ -198,7 +198,7 @@ npx gameface-cli update Dropdown --json
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `installed` | `{ id, name, version, action, editsOverwritten? }[]` | Components recorded in `package.json`, dependencies included. `action` is `add` or `update`. `editsOverwritten: true` when the run overwrote local edits in it. |
+| `installed` | `{ id, name, version, action, editsOverwritten? }[]` | Components recorded in `package.json`, dependencies included. `action` is `add` or `update`. `editsOverwritten: true` when the run overwrote local edits in it, `null` when it replaced files whose edits couldn't be checked. |
 | `skipped` | `{ name, reason }[]` | Components left alone. `reason` is `up-to-date`, or `deprecated` when Gameface UI no longer has it. |
 | `failed` | `{ name, reason }[]` | Names not found in the library. `reason` is `unknown`. Exit code is `1`, but `ok` stays `true`. |
 | `files` | `{ path, hash }[]` | Files written, with their registry hash. |
@@ -256,7 +256,7 @@ npx gameface-cli track --json
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `recorded` | `{ id, name, version, release, matches }[]` | Components recorded this run, at the newest release their files match. `matches: false` means they match no release; `version` is then `0.0.0` and `release` is `null`. |
+| `recorded` | `{ id, name, version, release, matches }[]` | Components recorded this run, at the newest release their files match. `matches: false` means they match no release; `version` is then `0.0.0` and `release` is `null`, unless the component was already recorded at the latest version, which it keeps, with the latest release. |
 | `alreadyTracked` | `number` | Components already recorded with a release. |
 
 ```json

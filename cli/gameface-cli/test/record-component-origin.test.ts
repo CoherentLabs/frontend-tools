@@ -29,6 +29,10 @@ const latest: Registry = structuredClone(registry);
 delete latest.entries['Basic/Icon'];
 latest.entries['Basic/Image'] = component('Basic', 'Image');
 latest.entries['Basic/Button'] = component('Basic', 'Button');
+latest.entries['Feedback/Toast'] = component('Feedback', 'Toast');
+// Like the real Grid and GridTile: each depends on the other
+latest.entries['Layout/Grid'] = { ...component('Layout', 'Grid'), dependsOn: ['Layout/GridTile'] };
+latest.entries['Layout/GridTile'] = { ...component('Layout', 'GridTile'), dependsOn: ['Layout/Grid'] };
 for (const entry of Object.values(latest.entries)) {
   for (const file of entry.files) file.hash = sha256(servedContents(file.path));
 }
@@ -36,7 +40,9 @@ for (const entry of Object.values(latest.entries)) {
 const LATEST = latest.version;
 /** The release the "installed from an older release" projects came from. */
 const OLD = '0.9.0';
-const old = olderRegistry(latest, OLD, { Dropdown: '1.0.0', Scroll: '1.0.2', Image: '0.9.0', Button: '0.9.0' });
+const old = olderRegistry(latest, OLD, {
+  Dropdown: '1.0.0', Scroll: '1.0.2', Image: '0.9.0', Button: '0.9.0', Grid: '0.9.0', GridTile: '0.9.0',
+});
 
 const fromOld = (version: string) => ({ version, release: OLD });
 const fromLatest = (version: string) => ({ version, release: LATEST });
@@ -45,6 +51,8 @@ const P = {
   dropdownTsx: 'src/components/Basic/Dropdown/Dropdown.tsx',
   scrollTsx: 'src/components/Layout/Scroll/Scroll.tsx',
   buttonTsx: 'src/components/Basic/Button/Button.tsx',
+  imageTsx: 'src/components/Basic/Image/Image.tsx',
+  gridTsx: 'src/components/Layout/Grid/Grid.tsx',
 };
 const pathsOf = (...ids: string[]) => ids.flatMap(id => latest.entries[id].files.map(f => f.path));
 
@@ -89,6 +97,21 @@ const dropdownFromOld = (installed: Record<string, Recorded> = {}, ids: string[]
   ['Basic/Dropdown', 'Layout/Scroll', ...LIB_IDS, ...ids],
 );
 
+/** Every file in the project by relative path, to check that a run wrote nothing. */
+function snapshot(dir: string): Record<string, string> {
+  return Object.fromEntries(
+    fs.readdirSync(dir, { recursive: true, withFileTypes: true })
+      .filter(e => e.isFile())
+      .map(e => {
+        const abs = path.join(e.parentPath, e.name);
+        return [path.relative(dir, abs), fs.readFileSync(abs, 'utf-8')];
+      }),
+  );
+}
+
+/** What a run without a terminal says when it reaches a question. */
+const NO_TERMINAL = /no terminal[\s\S]*--yes/i;
+
 /** A row of the status note box, without its borders. clack draws them as │, or | where Unicode isn't supported. */
 function statusRow(stdout: string, name: string): string {
   const line = stdout.split('\n').find(l => new RegExp(`^[│|]\\s+${name}\\s+v`).test(l));
@@ -118,7 +141,7 @@ describe('Components record their release, and edits are visible', () => {
     test('update replaces an outdated component that was not edited, without asking', async () => {
       const dir = dropdownFromOld();
 
-      // No --yes and stdin closed: a question would be cancelled and skip Dropdown
+      // No --yes and no terminal: a question would stop the run
       const { code } = await run(dir, 'update');
 
       expect(code).toBe(0);
@@ -155,6 +178,109 @@ describe('Components record their release, and edits are visible', () => {
       expect(entry('Dropdown')).toMatchObject({ editsOverwritten: true });
       expect(entry('Image')).toBeDefined();
       expect(entry('Image')).not.toHaveProperty('editsOverwritten');
+    });
+
+    test('update asks about edited components that depend on each other', async () => {
+      const dir = installedFrom(
+        old, OLD,
+        { Grid: fromOld('0.9.0'), GridTile: fromOld('0.9.0') },
+        ['Layout/Grid', 'Layout/GridTile'],
+      );
+      edit(dir, P.gridTsx);
+      const before = snapshot(dir);
+
+      const { code, stdout } = await run(dir, 'update');
+
+      expect(code).toBe(1);
+      expect(stdout).toMatch(NO_TERMINAL);
+      expect(snapshot(dir)).toEqual(before);
+    });
+
+    test('add asks before overwriting an edited dependency', async () => {
+      const dir = project({ installed: { Scroll: fromLatest('1.0.3') } });
+      writeFiles(dir, latestFiles(['Layout/Scroll', 'utils']));
+      edit(dir, P.scrollTsx);
+      const before = snapshot(dir);
+
+      const { code, stdout } = await run(dir, 'add', 'Dropdown');
+
+      expect(code).toBe(1);
+      expect(stdout).toMatch(NO_TERMINAL);
+      expect(snapshot(dir)).toEqual(before);
+    });
+
+    test("add doesn't ask about a dependency whose files match the latest release", async () => {
+      // Plain "1.0.3": recorded by CLI 1.x, so its edits can't be checked against a release
+      const dir = project({ installed: { Scroll: '1.0.3' } });
+      writeFiles(dir, latestFiles(['Layout/Scroll', 'utils']));
+
+      const { code } = await run(dir, 'add', 'Dropdown');
+
+      expect(code).toBe(0);
+      expect(readInstalled(dir)!.Dropdown).toEqual(fromLatest('1.1.0'));
+    });
+
+    test.each([
+      {
+        command: 'gameface-cli update --json',
+        args: ['update', '--json'],
+        check: (stdout: string) => {
+          const image = parseJson(stdout).installed?.find((e: any) => e.name === 'Image');
+          expect(image).toHaveProperty('editsOverwritten', null);
+        },
+      },
+      {
+        command: 'gameface-cli update --yes',
+        args: ['update', '--yes'],
+        check: (stdout: string) => {
+          expect(stdout).toContain("Replaced files in Image; its local edits couldn't be checked.");
+        },
+      },
+    ])("update says when it replaced files whose edits couldn't be checked: $command", async ({ args, check }) => {
+      const dir = project({ installed: { Image: '0.9.0' } });
+      writeFiles(dir, oldFiles(old, OLD, ['Basic/Image']));
+      edit(dir, P.imageTsx);
+
+      const { stdout } = await run(dir, ...args);
+
+      check(stdout);
+      expect(hashOnDisk(dir, P.imageTsx)).toBe(latestHash(P.imageTsx));
+    });
+
+    test.each([
+      {
+        state: 'Dropdown is outdated and edited',
+        command: 'gameface-cli update',
+        args: ['update'],
+        setup: () => { const dir = dropdownFromOld(); edit(dir, P.dropdownTsx); return dir; },
+      },
+      {
+        state: 'Dropdown is outdated',
+        command: 'gameface-cli add Dropdown',
+        args: ['add', 'Dropdown'],
+        setup: () => dropdownFromOld(),
+      },
+      {
+        state: 'Toast is not installed',
+        command: 'gameface-cli update Toast',
+        args: ['update', 'Toast'],
+        setup: () => project(),
+      },
+      {
+        state: "Scroll's files match an older release, not recorded",
+        command: 'gameface-cli track',
+        args: ['track'],
+        setup: () => installedFrom(old, OLD, {}, ['Layout/Scroll']),
+      },
+    ])('A question with no terminal says to pass --yes: $command', async ({ args, setup }) => {
+      const dir = setup();
+      const before = snapshot(dir);
+
+      const { code, stdout } = await run(dir, ...args);
+
+      expect(code).toBe(1);
+      expect(stdout).toMatch(NO_TERMINAL);
+      expect(snapshot(dir)).toEqual(before);
     });
   });
 
@@ -203,6 +329,28 @@ describe('Components record their release, and edits are visible', () => {
       expect(stdout).toContain('1 component was recorded without its release');
       expect(stdout).toContain('gameface-cli track');
     });
+
+    test("A recorded release that can't be fetched doesn't block other commands", async () => {
+      // The fixture server answers 404 for a release it doesn't have
+      const dir = project({ installed: { Image: { version: '0.9.0', release: '0.5.0' } } });
+      writeFiles(dir, oldFiles(old, OLD, ['Basic/Image']));
+
+      const { code, stdout } = await run(dir, 'status', '--json');
+
+      expect(code).toBe(0);
+      expect(parseJson(stdout).components?.find((c: any) => c.name === 'Image')).toMatchObject({ edited: null });
+    });
+
+    test('status --json reports an unreadable component file as a JSON error', async () => {
+      const dir = project({ installed: { Image: fromLatest('1.0.0') } });
+      // A folder where the file should be: it exists, but reading it fails
+      fs.mkdirSync(path.join(dir, P.imageTsx), { recursive: true });
+
+      const { code, stdout } = await run(dir, 'status', '--json');
+
+      expect(code).toBe(1);
+      expect(parseJson(stdout)).toMatchObject({ ok: false, error: { code: 'write-failed' } });
+    });
   });
 
   describe('track records each component at the release its files match', () => {
@@ -246,6 +394,19 @@ describe('Components record their release, and edits are visible', () => {
 
       expect(code).toBe(0);
       expect(readInstalled(dir)!.Scroll).toEqual({ version: '1.0.2', release: TRACK_OLD });
+    });
+
+    test('track keeps the version of an edited component that is up to date', async () => {
+      const dir = project({ installed: { Dropdown: '1.1.0' } });
+      writeFiles(dir, latestFiles(['Basic/Dropdown']));
+      edit(dir, P.dropdownTsx);
+
+      const { code } = await run(dir, 'track', '--json');
+      expect(code).toBe(0);
+      expect(readInstalled(dir)!.Dropdown).toEqual(fromLatest('1.1.0'));
+
+      await run(dir, 'update', '--yes');
+      expect(fs.readFileSync(path.join(dir, P.dropdownTsx), 'utf-8')).toBe(EDITED);
     });
   });
 
