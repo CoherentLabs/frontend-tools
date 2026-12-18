@@ -32,5 +32,8 @@ button.addEventListener('mouseup', () => motion.reverse(button));
 - An animation that was started on a list of elements is reversed for all of them, not only for
   this element.
 - It has no effect when nothing is playing on the element.
+- An animation that plays back to its start counts as interrupted: the promise of the call that
+  started it resolves `false`, and `onEnd` listeners are not called. A hide that is reversed
+  therefore leaves the element shown. Calling `reverse` again turns it forward again.
 - To reverse a hide when the element is shown again, you don't need this method:
   [show](/gameface-motion/api/motion/show/) does it for you.

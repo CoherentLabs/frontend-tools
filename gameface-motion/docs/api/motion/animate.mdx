@@ -33,7 +33,7 @@ by the instance's [clearMotion](/gameface-motion/api/motion/clear-motion/) and
 |---|---|---|---|
 | `duration` | `number` | `300` | Length in milliseconds. |
 | `ease` | `string` | `'outQuad'` | The [easing](/gameface-motion/concepts/animations/). |
-| `delay` | `number` | `0` | Milliseconds to wait before starting. |
+| `delay` | `number` | `0` | Milliseconds to wait before starting. With `repeat`, it waits only before the first loop. |
 | `repeat` | `number \| 'infinite'` | `0` | How many more times to play after the first time. |
 | `alternate` | `boolean` | `false` | Plays every second repeat backwards. |
 | `stagger` | `number \| { each, from? }` | none | Starts the targets one after another, `each` milliseconds apart. `from` is `'first'` (default), `'last'`, `'center'` or `'random'`. |
@@ -43,13 +43,14 @@ by the instance's [clearMotion](/gameface-motion/api/motion/clear-motion/) and
 ## Returns
 
 An `AnimateHandle`. You can `await` it like a promise: it resolves to `true` when the animation ran
-to its end and to `false` when it was stopped or interrupted. It also has these methods:
+to its end and to `false` when it was stopped or interrupted. With `stagger`, it resolves when the
+last target's animation ends. It also has these methods:
 
 | Method | Description |
 |---|---|
 | `play()` | Starts or resumes the animation. |
 | `pause()` | Pauses it where it is. |
-| `reverse()` | Plays it backwards from where it is now. |
+| `reverse()` | Plays it backwards from where it is now. If it gets back to its start, the handle resolves `false`. |
 | `seek(ms)` | Shows the animation at the given time. |
 | `stop()` | Stops it and **removes** the values it wrote, so the elements look as before. |
 

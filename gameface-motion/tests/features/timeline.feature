@@ -10,6 +10,11 @@ Feature: Timelines
     When it is seeked forwards and backwards
     Then every element shows the values for that time, including held first values
 
+  Scenario: Should show the right values when a timeline is seeked backwards across a keyframe
+    Given a timeline with a clip that has a keyframe in the middle
+    When it is seeked past that keyframe and then back before it
+    Then the element shows the value for the earlier time
+
   Scenario: Should end on the same values when played and when seeked to the end
     When a timeline is played to its end, and separately seeked to its end
     Then the elements show the same values
@@ -18,6 +23,22 @@ Feature: Timelines
     Given a playing timeline
     When finish() is called
     Then play resolves, the elements show the last values, and a custom trigger plays on them again
+
+  Scenario: Should end a playing timeline that is seeked to its end
+    Given a playing timeline
+    When it is seeked to its end
+    Then play() resolves true and its elements can animate again
+
+  Scenario: Should play a paused timeline backwards from where it was paused
+    Given a timeline paused at 30%
+    When it is reversed
+    Then it plays from 30% back to the start without a jump
+    And play() resolves false, and its elements can animate again
+
+  Scenario: Should play a timeline backwards from its end when reversed before it plays
+    Given a timeline that hasn't played
+    When it is reversed
+    Then it plays from its end back to its start
 
   Scenario: Should block slots on its elements while it plays
     Given a playing timeline
@@ -105,6 +126,11 @@ Feature: Timelines
   Scenario: Should place clips added in code one after another
     Given a timeline built in code with add(), "+=" and "-=" placement
     Then the clips start where expected and toJSON() gives the matching motion data
+
+  Scenario: Should warn about an at value it cannot read and place the clip after the previous one
+    Given a timeline built in code
+    When a clip is added with at "-150" or "-=abc"
+    Then a warning is shown and the clip starts where the previous one ends
 
   Scenario: Should play a code timeline with an inline animation, which motion data cannot hold
     Given a code timeline with an inline animation

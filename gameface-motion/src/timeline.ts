@@ -1,7 +1,7 @@
 import { createTimer } from 'animejs/timer';
 import { stagger } from 'animejs/utils';
 import type { JSAnimation, Timer } from 'animejs';
-import { buildAnimation, createAnimation, readsCurrent } from './animation';
+import { buildAnimation, createAnimation, readsCurrent, seekAnimation } from './animation';
 import { toAnimationDef } from './define';
 import type {
     AnimationDef, AnimationInput, ElementId, Hold, Library, Timeline, TimelineClip, TimelineDef, TimelineTarget,
@@ -208,7 +208,7 @@ export function createTimelineRunner(name: string, def: TimelineDef | RunnerDef,
             const changed = restack || active !== c.channel.active || local !== c.local;
             c.channel.active = active;
             if (local !== c.local) {
-                c.anim.seek(local);
+                seekAnimation(c.anim, local);
                 c.local = local;
             }
             if (changed) channelChanged(c.channel);
@@ -250,10 +250,13 @@ export function createTimelineRunner(name: string, def: TimelineDef | RunnerDef,
         clock = createTimer({
             duration: total,
             autoplay: false,
-            onUpdate: (timer) => render(timer.currentTime),
+            // Reversed, anime.js mirrors currentTime; iterationCurrentTime is the time shown.
+            onUpdate: (timer) => render(timer.iterationCurrentTime),
             onComplete: () => {
-                render(clock ? clock.currentTime : total);
-                complete();
+                const reversed = !!clock?.reversed;
+                render(reversed ? 0 : total);
+                // Played back to its start: the play didn't end, it was undone.
+                complete(!reversed);
             },
         });
         clock.speed = speed;
@@ -277,47 +280,64 @@ export function createTimelineRunner(name: string, def: TimelineDef | RunnerDef,
         demoted = true;
     }
 
-    /** Ends a play: unlocks the elements, resolves `play()` and tells `onEnd` listeners. */
-    function complete(): void {
+    /** Ends a play: unlocks the elements, resolves `play()` and, when it reached its end, tells `onEnd` listeners. */
+    function complete(reachedEnd = true): void {
         playing = false;
         demote();
         release();
-        settle(true);
-        if (name) ctx.emitEnd(name);
+        settle(reachedEnd);
+        if (reachedEnd && name) ctx.emitEnd(name);
     }
 
     function seekTo(t: number): void {
         const timer = clock ?? build();
-        timer.seek(t, true);
+        timer.seek(timer.reversed ? total - t : t, true);
         render(t);
         flush();
     }
 
+    /** Seeks; the seek mutes the clock's onComplete, so a play seeked to its end ends here. */
+    function seek(t: number): void {
+        seekTo(t);
+        if (playing && t >= total) {
+            clock?.pause();
+            complete();
+        }
+    }
+
+    function play(): Promise<boolean> {
+        // Resume after pause; otherwise look the targets up again and start over.
+        const resume = playing && clock !== null && clock.paused && !clock.completed;
+        if (!resume) {
+            // Played again before it ended: the earlier play was interrupted.
+            settle(false);
+            const planned = plan();
+            // Lock first, so the slot animations are frozen before the clips read the elements.
+            release();
+            locked = Array.from(new Set(planned.map((c) => c.el)));
+            locked.forEach((el) => ctx.lock(el));
+            build(planned);
+        }
+        playing = true;
+        // A resumed play keeps its promise; a new one gets a new promise.
+        const done = resume && finish ? pending! : (pending = new Promise<boolean>((resolve) => (finish = resolve)));
+        clock!.play();
+        return done;
+    }
+
     return {
-        play() {
-            // Resume after pause; otherwise look the targets up again and start over.
-            const resume = playing && clock !== null && clock.paused && !clock.completed;
-            if (!resume) {
-                // Played again before it ended: the earlier play was interrupted.
-                settle(false);
-                const planned = plan();
-                // Lock first, so the slot animations are frozen before the clips read the elements.
-                release();
-                locked = Array.from(new Set(planned.map((c) => c.el)));
-                locked.forEach((el) => ctx.lock(el));
-                build(planned);
-            }
-            playing = true;
-            // A resumed play keeps its promise; a new one gets a new promise.
-            const done = resume && finish ? pending! : (pending = new Promise<boolean>((resolve) => (finish = resolve)));
-            clock!.play();
-            return done;
-        },
+        play,
         pause() {
             clock?.pause();
         },
         reverse() {
-            clock?.reverse();
+            // Not playing (never played, stopped or ended): play it backwards from its end.
+            if (!playing || !clock) {
+                void play();
+                clock!.pause();
+                seekTo(total);
+            }
+            clock!.reverse();
         },
         stop() {
             playing = false;
@@ -326,16 +346,9 @@ export function createTimelineRunner(name: string, def: TimelineDef | RunnerDef,
             settle(false);
             flush();
         },
-        seek(t: number) {
-            seekTo(t);
-        },
+        seek,
         finish() {
-            seekTo(clock ? total : plan().reduce((max, c) => Math.max(max, end(c)), 0));
-            // Skip to end while playing ends the play: the seek mutes the clock's onComplete.
-            if (playing) {
-                clock?.pause();
-                complete();
-            }
+            seek(clock ? total : plan().reduce((max, c) => Math.max(max, end(c)), 0));
         },
         release(el: HTMLElement) {
             const gone = runs.filter((c) => c.el === el);

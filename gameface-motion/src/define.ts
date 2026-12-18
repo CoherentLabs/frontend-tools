@@ -77,9 +77,14 @@ const PLAIN_CSS = new Set([
 const LENGTH_UNITS = new Set(['', 'px', '%', 'vh', 'vw', 'vmin', 'vmax', 'em', 'rem']);
 const ANGLE_UNITS = new Set(['', 'deg', 'rad', 'grad', 'turn']);
 
-/** Warnings for what fails silently at runtime: an unknown property, a unit that isn't one. */
+const durationProblem = (name: string, duration: unknown): string | null =>
+    typeof duration === 'number' && duration > 0 ? null : `"${name}": duration ${JSON.stringify(duration)} is not a positive number of ms, so it plays nothing.`;
+
+/** Warnings for what fails silently at runtime: no duration, an unknown property, a unit that isn't one. */
 function check(name: string, def: AnimationDef): string[] {
     const problems: string[] = [];
+    const duration = durationProblem(name, def.duration);
+    if (duration) problems.push(duration);
     for (const prop of Object.keys(def.tracks)) {
         const known = isTransformProp(prop) || PLAIN_CSS.has(prop) || prop.indexOf('-') > 0 || prop.slice(0, 2) === '--';
         if (!known) problems.push(`"${name}": unknown property "${prop}".`);
@@ -111,7 +116,21 @@ export function defineLibrary(animations: Record<string, AnimationInput | Animat
         for (const problem of check(name, def)) console.warn(`[gameface-motion] ${problem}`);
         out.animations[name] = def;
     }
+    checked.add(out);
     return out;
+}
+
+/** Libraries already checked (by defineLibrary), so createMotion doesn't warn twice. */
+const checked = new WeakSet<object>();
+
+/** Checks a library that didn't come from defineLibrary, such as a JSON file, which TypeScript never sees. */
+export function checkLibrary(library: Library): void {
+    if (checked.has(library)) return;
+    checked.add(library);
+    const animations = library.animations ?? {};
+    for (const name of Object.keys(animations)) {
+        for (const problem of check(name, animations[name])) console.warn(`[gameface-motion] ${problem}`);
+    }
 }
 
 /** A screen's motion data written in code: adds `schemaVersion`. */
@@ -124,6 +143,10 @@ const expanded = new WeakMap<object, AnimationDef>();
 /** An inline animation as a library entry, expanded once per object. */
 export function toAnimationDef(input: AnimationInput | AnimationDef): AnimationDef {
     let def = expanded.get(input);
-    if (!def) expanded.set(input, (def = expandAnimation(input)));
+    if (!def) {
+        expanded.set(input, (def = expandAnimation(input)));
+        const problem = durationProblem('inline animation', def.duration);
+        if (problem) console.warn(`[gameface-motion] ${problem}`);
+    }
     return def;
 }

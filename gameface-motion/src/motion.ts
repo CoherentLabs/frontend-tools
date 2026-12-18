@@ -1,7 +1,7 @@
 import { stagger as animeStagger } from 'animejs/utils';
 import type { AnimationParams, JSAnimation } from 'animejs';
-import { buildAnimation, createAnimation, readsCurrent, toChannelValue } from './animation';
-import { toAnimationDef } from './define';
+import { buildAnimation, createAnimation, readsCurrent, seekAnimation, toChannelValue } from './animation';
+import { checkLibrary, toAnimationDef } from './define';
 import { resolveEase } from './easing';
 import { createTimelineRunner, trimRange, type RunnerClip, type RunnerDef, type TimelineContext, type TimelineRunner } from './timeline';
 import type {
@@ -31,6 +31,10 @@ interface Playback {
     reversed: boolean;
     /** A reversed hide paused by a newer hide; it plays on once that hide is reversed. */
     suspended?: boolean;
+    /** Turned back with `reverse()`: reaching its start is an interruption, not an end. */
+    rewound?: boolean;
+    /** Start delay (with the stagger offset), which anime.js leaves out of `currentTime` and `seek()`. */
+    delay: number;
     /** true when it ran to the end, false when stopped or interrupted. */
     done: Promise<boolean>;
     settle: (completed: boolean) => void;
@@ -80,6 +84,7 @@ function deferred(): { promise: Promise<boolean>; settle: (completed: boolean) =
 export function createMotion(options: MotionOptions): Motion {
     // JSON imports are typed wide (LibraryJson / MotionDataJson); their contents are the same formats.
     const library = options.library as Library;
+    checkLibrary(library);
     const data = (options.data ?? EMPTY_DATA) as MotionData;
     const getRoot = (): HTMLElement | null => (typeof options.root === 'function' ? options.root() : options.root) ?? null;
     const resolve = (id: ElementId): HTMLElement[] => {
@@ -198,19 +203,18 @@ export function createMotion(options: MotionOptions): Motion {
     }
 
     /** Starts one tween set on a group of elements sharing one channel. */
-    function start(els: HTMLElement[], name: string, kind: PlayKind, channel: Channel, params: AnimationParams, opts: { clearOnEnd?: boolean; autoplay?: boolean; attached?: boolean; def?: AnimationDef; at?: number } = {}): Playback {
+    function start(els: HTMLElement[], name: string, kind: PlayKind, channel: Channel, params: AnimationParams, opts: { clearOnEnd?: boolean; autoplay?: boolean; attached?: boolean; def?: AnimationDef; at?: number; delay?: number } = {}): Playback {
         const { promise, settle } = deferred();
         const pb: Playback = {
             name, def: opts.def ?? null, kind, channel, els: els.slice(), clearOnEnd: !!opts.clearOnEnd,
-            ended: false, reversed: false, done: promise, settle, anim: null as unknown as JSAnimation,
+            ended: false, reversed: false, done: promise, settle, anim: null as unknown as JSAnimation, delay: opts.delay ?? 0,
         };
         pb.anim = createAnimation(channel.values, {
             ...params,
             autoplay: opts.autoplay ?? true,
             onRender: () => channelChanged(channel),
-            onComplete: () => end(pb, true),
+            onComplete: () => end(pb, !pb.rewound),
         });
-        if (opts.at) pb.anim.currentTime = opts.at;
         own(channel, () => {
             pb.anim.cancel();
             end(pb, false);
@@ -218,6 +222,9 @@ export function createMotion(options: MotionOptions): Motion {
         if (opts.attached) channelChanged(channel);
         else els.forEach((el) => writerFor(el).add(channel));
         active.add(pb);
+        // `at` counts from before the delay. Past the end it completes it right here, and end()
+        // takes it out of `active` again.
+        if (opts.at) pb.anim.currentTime = opts.at - pb.delay;
         return pb;
     }
 
@@ -228,12 +235,12 @@ export function createMotion(options: MotionOptions): Motion {
             again.anim.cancel();
             end(again, false);
             const params = buildAnimation(r.def, r.entry, again.channel, () => ({ num: 0, unit: '' })).params;
-            return start(els, r.name, kind, again.channel, params, { autoplay, attached: true, def: r.def, at });
+            return start(els, r.name, kind, again.channel, params, { autoplay, attached: true, def: r.def, at, delay: r.entry.delay });
         }
         const writer = writerFor(els[0]);
         const channel = createChannel();
         const params = buildAnimation(r.def, r.entry, channel, (p, abs) => writer.current(p, abs)).params;
-        return start(els, r.name, kind, channel, params, { autoplay, def: r.def, at });
+        return start(els, r.name, kind, channel, params, { autoplay, def: r.def, at, delay: r.entry.delay });
     }
 
     /**
@@ -315,6 +322,12 @@ export function createMotion(options: MotionOptions): Motion {
         pb.reversed = true;
         pb.anim.reverse();
         return promise;
+    }
+
+    /** `reverse()` from the API: each call flips the direction, and a run that ends back at its start resolves false. */
+    function rewind(pb: Playback): void {
+        pb.rewound = !pb.rewound;
+        pb.anim.reverse();
     }
 
     /** Pauses the reversed hides that a newer hide cuts short, keeping their channels under the new one. */
@@ -412,7 +425,7 @@ export function createMotion(options: MotionOptions): Motion {
                 if (showing.length) {
                     // A show still playing is cut short: remember how far it got.
                     dropSuspended(el);
-                    cutShows.set(el, Math.max(...showing.map((pb) => pb.anim.currentTime)));
+                    cutShows.set(el, Math.max(...showing.map((pb) => pb.anim.currentTime + pb.delay)));
                 } else if (!reversing.length && !suspended.has(el)) {
                     cutShows.delete(el);
                 }
@@ -434,7 +447,7 @@ export function createMotion(options: MotionOptions): Motion {
         }
     }
 
-    function tweenState(el: HTMLElement, group: string, props: Record<string, Record<string, KeyframeValue>>, from: string, to: string, duration: number, ease: string | undefined): Promise<boolean> {
+    function tweenState(el: HTMLElement, group: string, props: Partial<Record<string, Record<string, KeyframeValue>>>, from: string, to: string, duration: number, ease: string | undefined): Promise<boolean> {
         const writer = writerFor(el);
         // A change while a tween runs starts from the current inline values.
         const running = playbacksOf(el, 'state').filter((pb) => pb.name === group);
@@ -443,9 +456,10 @@ export function createMotion(options: MotionOptions): Motion {
         const easing = resolveEase(ease) ?? 'linear';
 
         for (const prop of Object.keys(props)) {
-            const target = props[prop][to];
-            if (target === undefined) continue;
-            const source = running.length || props[prop][from] === undefined ? writer.current(prop) : props[prop][from];
+            const byState = props[prop];
+            const target = byState?.[to];
+            if (!byState || target === undefined) continue;
+            const source = running.length || byState[from] === undefined ? writer.current(prop) : byState[from];
             const fromValue = toChannelValue(prop, source, channel);
             channel.values[prop] = fromValue;
             params[prop] = { from: fromValue, to: toChannelValue(prop, target, channel), duration, ease: easing };
@@ -498,7 +512,10 @@ export function createMotion(options: MotionOptions): Motion {
                 const anim = typeof animation === 'string' ? library.animations[animation] : toAnimationDef(animation);
                 if (!anim) console.warn(`[gameface-motion] Animation "${animation}" is not in the library.`);
                 const at = opts.at ?? '+=0';
-                let start = typeof at === 'number' ? at : previousEnd + (at.charAt(0) === '-' ? -1 : 1) * Number(at.slice(2));
+                let start = previousEnd;
+                if (typeof at === 'number') start = at;
+                else if (/^[+-]=\d+(\.\d+)?$/.test(at)) start = previousEnd + (at.charAt(0) === '-' ? -1 : 1) * Number(at.slice(2));
+                else console.warn(`[gameface-motion] at "${at}" is not a number, "+=N" or "-=N"; the clip starts where the previous one ends.`);
                 start = Math.max(0, start);
                 const clip: RunnerClip = { id: `c${++count}`, animation, start };
                 if (opts.duration !== undefined) clip.duration = opts.duration;
@@ -582,7 +599,7 @@ export function createMotion(options: MotionOptions): Motion {
             const writer = writerFor(group[0]);
             const delay = (opts.delay ?? 0) + (offset ? Number(offset(group[0], i, els)) : 0);
             const params = buildAnimation(def, { animation: '', delay }, channel, (p, abs) => writer.current(p, abs)).params;
-            return start(group, '', 'animate', channel, params, { autoplay, def });
+            return start(group, '', 'animate', channel, params, { autoplay, def, delay });
         });
         const done = Promise.all(playbacks.map((pb) => pb.done)).then((results) => results.every(Boolean));
 
@@ -590,10 +607,10 @@ export function createMotion(options: MotionOptions): Motion {
             then: (onDone, onError) => done.then(onDone, onError),
             play: () => playbacks.forEach((pb) => pb.anim.play()),
             pause: () => playbacks.forEach((pb) => pb.anim.pause()),
-            reverse: () => playbacks.forEach((pb) => pb.anim.reverse()),
+            reverse: () => playbacks.forEach(rewind),
             seek(t) {
                 playbacks.forEach((pb) => {
-                    pb.anim.seek(t);
+                    seekAnimation(pb.anim, t, false, pb.delay);
                     channelChanged(pb.channel);
                 });
                 flush();
@@ -631,7 +648,7 @@ export function createMotion(options: MotionOptions): Motion {
             stopEl(el);
         },
         reverse(el) {
-            playbacksOf(el).forEach((pb) => pb.anim.reverse());
+            playbacksOf(el).forEach(rewind);
         },
         slot(el, slot) {
             return runSlot(el, slot);
@@ -704,7 +721,8 @@ export function createMotion(options: MotionOptions): Motion {
                 pb = startEntry([el], r, 'preview', false);
                 previews.set(el, pb);
             }
-            pb.anim.seek(t);
+            // Muted: scrubbing a preview to its end is not the animation ending.
+            seekAnimation(pb.anim, t, true, pb.delay);
             channelChanged(pb.channel);
             flush();
         },

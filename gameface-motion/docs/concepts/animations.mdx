@@ -121,8 +121,11 @@ A misspelled property name or a malformed value doesn't cause an error in CSS; t
 does nothing, which can be hard to track down. To help with that, `defineLibrary` checks each
 animation and warns in the console, naming the animation, when it finds:
 
+- a `duration` that is missing or not a positive number, so the animation plays nothing;
 - a property name it doesn't recognise, which is most likely a typo (`opactiy`);
 - a value for `x`, `y` or `rotate` that is not a valid length or angle (`'20 px'`, `'abc'`).
+
+A library loaded from a JSON file gets the same checks when you pass it to `createMotion`.
 
 The warnings don't stop anything: the library is still returned as written, so you can fix the
 mistake at your own pace.

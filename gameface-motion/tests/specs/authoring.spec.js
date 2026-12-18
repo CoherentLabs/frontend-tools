@@ -55,6 +55,31 @@ describe('Authoring in code', () => {
         assert(warnings.some((w) => w.indexOf('"20 px"') > -1), warnings.join('\n'));
     });
 
+    it('Should warn about a library animation without a duration', async () => {
+        const result = await gf.executeScript(() => {
+            const out = [];
+            const warn = console.warn;
+            console.warn = (message) => out.push(String(message));
+            try {
+                // A JSON library, never seen by TypeScript, passed straight to createMotion.
+                const json = { schemaVersion: 1, animations: { 'no-duration': { tracks: { opacity: [{ at: 0, to: 0 }, { at: 100, to: 1 }] } } } };
+                gamefaceMotion.createMotion({ root: container(), library: json }).destroy();
+                const fromJson = out.splice(0);
+                // A library from defineLibrary warns there, not again in createMotion.
+                const library = gamefaceMotion.defineLibrary({ zero: { duration: 0, tracks: { opacity: [0, 1] } } });
+                gamefaceMotion.createMotion({ root: container(), library }).destroy();
+                return { fromJson, fromCode: out };
+            } finally {
+                console.warn = warn;
+            }
+        });
+
+        assert.strictEqual(result.fromJson.length, 1, result.fromJson.join('\n'));
+        assert(result.fromJson[0].indexOf('"no-duration"') > -1, result.fromJson[0]);
+        assert.strictEqual(result.fromCode.length, 1, result.fromCode.join('\n'));
+        assert(result.fromCode[0].indexOf('"zero"') > -1, result.fromCode[0]);
+    });
+
     it('Should play an inline animation written with the shorthand', async () => {
         const result = await gf.executeScript(async () => {
             const done = await motion.play(el('c1'), { duration: 100, ease: 'linear', tracks: { x: [0, '30px'] } });
@@ -133,22 +158,37 @@ describe('Authoring in code', () => {
             const dots = Array.from(document.querySelectorAll('.dot'));
             const lefts = () => dots.map((d) => d.getBoundingClientRect().left);
             const home = lefts();
-            const run = motion.animate(dots, { x: [0, '30px', 0] }, { duration: 300, ease: 'linear', stagger: 200 });
-            do await frames(1); while (lefts()[0] === home[0]);
+            // Starts at 10px, not 0: a target that was never written also reads 0.
+            const run = motion.animate(dots, { x: ['10px', '30px', '10px'] }, { duration: 300, ease: 'linear', stagger: 200 });
+            do await frames(1); while (lefts()[0] === home[0] || lefts()[2] === home[2]);
             await frames(1);
             const early = lefts().map((v, i) => Math.round(v - home[i]));
             await run;
             return early;
         });
 
-        assert(result[0] > 0, `first moving: ${result}`);
-        assert.strictEqual(result[2], 0, `last still waiting: ${result}`);
+        assert(result[0] > 10, `first moving: ${result}`);
+        assert.strictEqual(result[2], 10, `last still waiting on its first value: ${result}`);
+    });
+
+    it('Should keep staggered loops in step', async () => {
+        const xs = await gf.executeScript(() => {
+            const dots = Array.from(document.querySelectorAll('.dot'));
+            const run = motion.animate(dots, { x: [0, '30px'] }, { duration: 200, ease: 'linear', repeat: 'infinite', stagger: 100, autoplay: false });
+            // Dot i started 100·i ms late and loops every 200 ms: at 1050 ms it is 50, 150 and 50 ms into a loop.
+            run.seek(1050);
+            const out = dots.map((d) => Math.round(gamefaceMotion.getWriter(d).current('x').num * 10) / 10);
+            run.stop();
+            return out;
+        });
+
+        assert.deepStrictEqual(xs, [7.5, 22.5, 7.5]);
     });
 
     it('Should write the first value of every keyframed target before the first frame', async () => {
         const result = await gf.executeScript(async () => {
             const dots = Array.from(document.querySelectorAll('.dot'));
-            const run = motion.animate(dots, { x: [0, '30px', 0] }, { duration: 300, ease: 'linear', stagger: 200 });
+            const run = motion.animate(dots, { x: ['10px', '30px', '10px'] }, { duration: 300, ease: 'linear', stagger: 200 });
             // The first write happens in a microtask; read what it composed, before any frame.
             // (Gameface updates the layout only on the next frame, so the box can't show it yet.)
             await Promise.resolve();
@@ -157,7 +197,7 @@ describe('Authoring in code', () => {
             return first;
         });
 
-        assert.deepStrictEqual(result, result.map(() => 0), `first write: ${result}`);
+        assert.deepStrictEqual(result, result.map(() => 10), `first write: ${result}`);
     });
 
     it('Should take the unit from the first keyframe that has one', async () => {

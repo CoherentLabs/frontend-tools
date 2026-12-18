@@ -211,6 +211,163 @@ describe('Motion', () => {
         assert.strictEqual(result.opacity, 1);
     });
 
+    it('Should not replay a finished show when it is shown again during a hide', async () => {
+        const result = await gf.executeScript(async () => {
+            motion.destroy();
+            const library = {
+                schemaVersion: 1,
+                animations: {
+                    'fade-in': { duration: 200, ease: 'linear', tracks: { opacity: [{ at: 0, to: 0 }, { at: 200, to: 1 }] } },
+                    'slide-up': { duration: 500, ease: 'linear', tracks: { y: [{ at: 0, to: '20px' }, { at: 500, to: '0px' }] } },
+                    'fade-out': { duration: 400, ease: 'linear', tracks: { opacity: [{ at: 0, from: 'current' }, { at: 400, to: 0 }] } },
+                },
+            };
+            const data = { schemaVersion: 1, elements: { a1: { show: ['fade-in', 'slide-up'], hide: ['fade-out'] } } };
+            window.motion = gamefaceMotion.createMotion({ root: container(), data, library });
+            const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+            const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+
+            motion.show(el('a1'));
+            await wait(300); // fade-in has ended, slide-up has not
+            motion.hide(el('a1'));
+            await wait(100);
+            await motion.show(el('a1')); // reverses the hide, then finishes the show from 300 ms
+            motion.hide(el('a1'));
+            await wait(100);
+
+            let done = false;
+            let maxY = composed('a1').y;
+            const shown = motion.show(el('a1')).then((completed) => { done = true; return completed; });
+            while (!done) {
+                await frame();
+                maxY = Math.max(maxY, composed('a1').y);
+            }
+            return { shown: await shown, maxY };
+        });
+
+        assert.strictEqual(result.shown, true);
+        assert.strictEqual(result.maxY, 0);
+    });
+
+    it('Should finish a delayed show animation from where a hide cut it', async () => {
+        const result = await gf.executeScript(async () => {
+            motion.destroy();
+            const library = {
+                schemaVersion: 1,
+                animations: {
+                    // Slow, so a frame moves y by about 1px and a wrong cut (1000 ms off) by 10px.
+                    'fade-in': { duration: 3000, ease: 'linear', tracks: { opacity: [{ at: 0, to: 0 }, { at: 3000, to: 1 }] } },
+                    'drop-in': { duration: 3000, ease: 'linear', tracks: { y: [{ at: 0, to: '30px' }, { at: 3000, to: '0px' }] } },
+                    'fade-out': { duration: 400, ease: 'linear', tracks: { opacity: [{ at: 0, from: 'current' }, { at: 400, to: 0 }] } },
+                },
+            };
+            const data = { schemaVersion: 1, elements: { a1: { show: ['fade-in', { animation: 'drop-in', delay: 1000 }], hide: ['fade-out'] } } };
+            window.motion = gamefaceMotion.createMotion({ root: container(), data, library });
+            const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+            const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+
+            motion.show(el('a1'));
+            await wait(1500); // drop-in is about 500 ms into its own 3000
+            motion.hide(el('a1'));
+            await wait(100);
+            let done = false;
+            const samples = [composed('a1').y];
+            const shown = motion.show(el('a1')).then((completed) => { done = true; return completed; });
+            while (!done) {
+                await frame();
+                samples.push(composed('a1').y);
+            }
+            let biggestStep = 0;
+            for (let i = 1; i < samples.length; i++) biggestStep = Math.max(biggestStep, Math.abs(samples[i] - samples[i - 1]));
+            return { shown: await shown, biggestStep, samples, y: composed('a1').y };
+        });
+
+        assert.strictEqual(result.shown, true);
+        assert(result.biggestStep < 5, `y jumped by ${result.biggestStep} in one frame: ${result.samples.join(' ')}`);
+        assert.strictEqual(result.y, 0);
+    });
+
+    it('Should resolve false when a reversed hide returns to its start', async () => {
+        const result = await gf.executeScript(async () => {
+            await motion.show(el('a1'));
+            let ended = 0;
+            motion.onEnd('fade-out', () => ended++);
+            const hiding = motion.hide(el('a1'));
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            motion.reverse(el('a1'));
+            const hidden = await hiding;
+            return { hidden, ended, display: el('a1').style.display, opacity: composed('a1').opacity };
+        });
+
+        assert.strictEqual(result.hidden, false);
+        assert.strictEqual(result.ended, 0);
+        assert.notStrictEqual(result.display, 'none');
+        assert.strictEqual(result.opacity, 1);
+    });
+
+    it('Should resolve false when a reversed animate() returns to its start', async () => {
+        const result = await gf.executeScript(async () => {
+            const handle = motion.animate(el('a1'), { x: [0, '40px'] }, { duration: 300, ease: 'linear' });
+            await new Promise((resolve) => setTimeout(resolve, 150));
+            handle.reverse();
+            return { completed: await handle, x: composed('a1').x };
+        });
+
+        assert.strictEqual(result.completed, false);
+        assert.strictEqual(result.x, 0);
+    });
+
+    it("Should take the unit from a later keyframe when 'current' starts on an idle element", async () => {
+        const result = await gf.executeScript(async () => {
+            const warn = console.warn;
+            let warned = 0;
+            console.warn = (...args) => { warned++; warn.apply(console, args); };
+            try {
+                await motion.animate(el('a1'), { x: ['current', '100%'] }, { duration: 100, ease: 'linear' });
+            } finally {
+                console.warn = warn;
+            }
+            const unit = el('a1').attributeStyleMap.get('transform')[0].x.unit;
+            // Layout catches up a frame later in the Player.
+            const frames = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            await frames();
+            const movedLeft = el('a1').getBoundingClientRect().left;
+            el('a1').style.transform = el('a1').style.transform.replace('100%', '0px');
+            await frames();
+            const moved = Math.round(movedLeft - el('a1').getBoundingClientRect().left);
+            return { unit, warned, moved, width: el('a1').offsetWidth };
+        });
+
+        assert.strictEqual(result.unit, 'percent');
+        assert.strictEqual(result.warned, 0);
+        assert.strictEqual(result.moved, result.width);
+    });
+
+    it('Should not call onEnd listeners when a preview is seeked to its end', async () => {
+        const ended = await gf.executeScript(async () => {
+            let count = 0;
+            motion.onEnd('pop', () => count++);
+            [100, 200, 50, 200].forEach((t) => motion.seek({ animation: 'pop', el: el('a1') }, t));
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            return count;
+        });
+
+        assert.strictEqual(ended, 0);
+    });
+
+    it('Should show the right values when a preview is seeked backwards across a keyframe', async () => {
+        const scales = await gf.executeScript(() => {
+            const at = (t) => {
+                motion.seek({ animation: 'pop', el: el('a1') }, t);
+                return composed('a1').scale;
+            };
+            return [at(150), at(25), at(200), at(50)];
+        });
+
+        // pop: scale 1 → 1.5 at 100 ms → 1 at 200 ms
+        assert.deepStrictEqual(scales, [1.25, 1.125, 1, 1.25]);
+    });
+
     it('Should hide the element after its hide animation', async () => {
         const result = await gf.executeScript(async () => {
             const completed = await motion.hide(el('a1'));

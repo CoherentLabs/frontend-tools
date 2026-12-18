@@ -48,6 +48,42 @@ Feature: Slots, triggers and states
     Then its opacity never changes by 0.2 or more in one frame
     And it ends at opacity 1
 
+  Scenario: Should not replay a finished show when it is shown again during a hide
+    Given an element whose show slot has a short and a long animation
+    When it is shown, hidden and shown again a second time
+    Then the long animation does not move the element again
+
+  Scenario: Should finish a delayed show animation from where a hide cut it
+    Given an element whose show slot has an animation with a delay
+    When it is hidden while that animation plays, and shown again
+    Then the animation goes on from where it was, without a jump
+
+  Scenario: Should resolve false when a reversed hide returns to its start
+    Given a hide animation playing on a shown element
+    When it is reversed before it ends
+    Then hide resolves false and the element stays shown
+    And its onEnd listeners are not called
+
+  Scenario: Should resolve false when a reversed animate() returns to its start
+    Given an animate() call moving an element
+    When its handle is reversed before it ends
+    Then it resolves false with the element back where it started
+
+  Scenario: Should take the unit from a later keyframe when 'current' starts on an idle element
+    Given an element that nothing animates
+    When it plays x from 'current' to '100%'
+    Then it moves by its own width, without a warning
+
+  Scenario: Should not call onEnd listeners when a preview is seeked to its end
+    Given an onEnd listener for an animation
+    When a preview of that animation is seeked to its end
+    Then the listener is not called
+
+  Scenario: Should show the right values when a preview is seeked backwards across a keyframe
+    Given an animation with a keyframe in the middle
+    When a preview of it is seeked past that keyframe and then back before it
+    Then the element shows the value for the earlier time
+
   Scenario: Should hide the element after its hide animation
     Given a shown element
     When it is hidden

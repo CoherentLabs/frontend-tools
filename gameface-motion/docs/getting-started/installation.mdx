@@ -21,8 +21,8 @@ If your UI is built with a bundler such as Vite, import what you need from the p
 import { createMotion, animate, defineLibrary } from 'gameface-motion';
 ```
 
-The package ships TypeScript types, so your editor shows the available options and catches
-misspelled settings while you type. anime.js is kept as a separate import in this build, which
+The package ships TypeScript types, so your code editor shows the available options while you
+type. anime.js is kept as a separate import in this build, which
 means your bundler includes it only once, even if parts of your UI also use anime.js directly.
 
 ## Using it without a bundler
@@ -42,3 +42,5 @@ anime.js and makes everything available on a global object called `gamefaceMotio
 The library is made for Gameface and writes styles through the CSS Typed OM, which Gameface
 supports. When the Typed OM is not available, it falls back to writing ordinary inline styles, so
 you can also open your UI in a regular browser to check an animation quickly.
+
+The minimum required version of Gameface for this library is 3.1.2. For earlier versions, the library may not function correctly.

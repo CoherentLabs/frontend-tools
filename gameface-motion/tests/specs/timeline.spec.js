@@ -41,6 +41,20 @@ describe('Timeline', () => {
         assert.deepStrictEqual([result.back.a1.y, result.back.c1.x], [13.333, 0]);
     });
 
+    it('Should show the right values when a timeline is seeked backwards across a keyframe', async () => {
+        const scales = await gf.executeScript(() => {
+            const timeline = motion.createTimeline().add(el('a1'), 'pop');
+            const at = (t) => {
+                timeline.seek(t);
+                return composed('a1').scale;
+            };
+            return [at(150), at(25), at(200), at(50)];
+        });
+
+        // pop: scale 1 → 1.5 at 100 ms → 1 at 200 ms
+        assert.deepStrictEqual(scales, [1.25, 1.125, 1, 1.25]);
+    });
+
     it('Should end on the same values when played and when seeked to the end', async () => {
         const result = await gf.executeScript(async () => {
             await motion.timeline('three-clips').play();
@@ -69,6 +83,64 @@ describe('Timeline', () => {
         assert.strictEqual(result.outcome, 'resolved');
         assert.deepStrictEqual([result.skipped.a1.y, result.skipped.c1.x], [0, 40]);
         assert.strictEqual(result.slotRan, true);
+    });
+
+    it('Should end a playing timeline that is seeked to its end', async () => {
+        const result = await gf.executeScript(async () => {
+            const timeline = motion.timeline('three-clips');
+            const played = timeline.play();
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            timeline.seek(timeline.duration);
+            const outcome = await Promise.race([played, new Promise((resolve) => setTimeout(() => resolve('pending'), 1000))]);
+            const slotRan = await motion.trigger('onDamage', 'a1');
+            return { outcome, slotRan };
+        });
+
+        assert.strictEqual(result.outcome, true);
+        assert.strictEqual(result.slotRan, true);
+    });
+
+    it('Should play a paused timeline backwards from where it was paused', async () => {
+        const result = await gf.executeScript(async () => {
+            const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+            const timeline = motion.timeline('three-clips');
+            let done = null;
+            timeline.play().then((completed) => (done = completed));
+            timeline.seek(210); // 30%: a1 is at y 6 on its way from 20 to 0
+            timeline.pause();
+            const atPause = composed('a1').y;
+            timeline.reverse();
+            const samples = [];
+            for (let i = 0; i < 200 && done === null; i++) {
+                await frame();
+                samples.push(composed('a1').y);
+            }
+            await frame();
+            return { atPause, samples, done, slotRan: await motion.trigger('onDamage', 'a1') };
+        });
+
+        assert.strictEqual(result.atPause, 6);
+        assert(result.samples.every((y) => y >= result.atPause), `went forwards: ${result.samples.join(' ')}`);
+        assert.strictEqual(result.samples[result.samples.length - 1], 20);
+        // Back at its start: the play didn't end, and the elements are free again.
+        assert.strictEqual(result.done, false);
+        assert.strictEqual(result.slotRan, true);
+    });
+
+    it('Should play a timeline backwards from its end when reversed before it plays', async () => {
+        const result = await gf.executeScript(async () => {
+            const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+            const timeline = motion.timeline('three-clips');
+            timeline.reverse();
+            await frame();
+            const early = composed('c1').x;
+            for (let i = 0; i < 200 && composed('a1').y !== 20; i++) await frame();
+            return { early, end: composed('a1').y };
+        });
+
+        // c1 moves 0 → 40 at the end of the timeline: reversed, it starts there and moves back.
+        assert(result.early > 0, `c1 at ${result.early}`);
+        assert.strictEqual(result.end, 20);
     });
 
     it('Should block slots on its elements while it plays', async () => {
@@ -354,6 +426,25 @@ describe('Timeline', () => {
         });
     });
 
+    it('Should warn about an at value it cannot read and place the clip after the previous one', async () => {
+        const result = await gf.executeScript(() => {
+            const warnings = [];
+            const warn = console.warn;
+            console.warn = (message) => warnings.push(String(message));
+            try {
+                const starts = ['-150', '-=abc'].map((at) => motion.createTimeline()
+                    .add('c1', 'move-right')
+                    .add('b1', 'spin', { at })
+                    .toJSON().tracks[1].clips[0].start);
+                return { starts, warned: warnings.filter((w) => w.indexOf('is not a number, "+=N" or "-=N"') > -1).length };
+            } finally {
+                console.warn = warn;
+            }
+        });
+
+        assert.deepStrictEqual(result, { starts: [200, 200], warned: 2 });
+    });
+
     it('Should play a code timeline with an inline animation, which motion data cannot hold', async () => {
         const result = await gf.executeScript(async () => {
             const timeline = motion.createTimeline().add(() => el('c1'), { duration: 100, ease: 'linear', tracks: { x: [0, '30px'] } });
@@ -379,11 +470,11 @@ describe('Timeline', () => {
                 .add('a1', 'slide-up', { at: 0, hold: 'after' })
                 .add('b1', 'spin', { at: 300, hold: 'both' })
                 .add('c1', 'move-right', { at: 500, hold: 'after' });
-            code.seek(600);
-            const fromCode = at();
+            const times = [0, 150, 400, 600, 700];
+            const fromCode = times.map((t) => (code.seek(t), at()));
             motion.clearMotion();
-            motion.seek({ timeline: 'three-clips' }, 600);
-            return { fromCode, fromFile: at() };
+            const fromFile = times.map((t) => (motion.seek({ timeline: 'three-clips' }, t), at()));
+            return { fromCode, fromFile };
         });
 
         assert.deepStrictEqual(result.fromCode, result.fromFile);

@@ -474,8 +474,8 @@ const tabs = [
                 const intro = motion
                     .createTimeline()
                     .add(part('title'), 'slide-up')
-                    .add(part('list'), 'slide-up', { at: '-=150', stagger: 40 })
-                    .add(part('footer'), 'fade-in', { at: '+=100' });
+                    .add(part('list'), 'slide-up', { at: '-=150', stagger: 40, hold: 'both' })
+                    .add(part('footer'), 'fade-in', { at: '+=100', hold: 'both' });
                 await intro.play();
             },
         };

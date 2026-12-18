@@ -112,8 +112,9 @@ export class ElementWriter {
         } else if (prop === 'opacity' && this.base.opacity !== undefined) {
             return { num: this.base.opacity, unit: '' };
         } else {
+            // Nothing animates it: no unit, so a later keyframe's unit decides (x: ['current', '100%']).
             num = neutralValue(prop);
-            unit = defaultUnit(prop);
+            unit = '';
         }
         return { num: absolute ? this.toFinal(prop, num) : num, unit };
     }
@@ -333,7 +334,7 @@ export class ElementWriter {
     private writeNumber(prop: string, num: number, unit: string): void {
         if (this.map && supportsTypedUnits() && isTypedOMProperty(prop)) {
             let unitValue = this.units.get(prop);
-            const u = unit || 'number';
+            const u = typedUnit(unit);
             if (!unitValue || unitValue.unit !== u) {
                 unitValue = new CSSUnitValue(num, u);
                 this.units.set(prop, unitValue);
@@ -439,11 +440,17 @@ function transformString(x: number, xUnit: string, y: number, yUnit: string, bas
  * drawn. Only a new CSSTranslate in the value's slot draws both. So x alone is changed
  * in place, and a change of y (or a unit) puts in a new component.
  */
+/**
+ * The Typed OM name of a CSS unit. Gameface makes `new CSSUnitValue(n, '%')` a plain number, which
+ * renders as px; `'percent'` is the Typed OM name.
+ */
+const typedUnit = (unit: string): string => (unit === '%' ? 'percent' : unit || 'number');
+
 function writeTranslate(t: TypedTransform, x: number, xUnit: string, y: number, yUnit: string): void {
     if (x === t.x && y === t.y && xUnit === t.xUnit && yUnit === t.yUnit) return;
     // Always a new CSSTranslate: in Gameface, changing the kept translate's x in place loses its
     // y (it shows translateY(0px)), e.g. on a staggered child holding its first frame.
-    t.value[0] = new CSSTranslate(new CSSUnitValue(x, xUnit), new CSSUnitValue(y, yUnit));
+    t.value[0] = new CSSTranslate(new CSSUnitValue(x, typedUnit(xUnit)), new CSSUnitValue(y, typedUnit(yUnit)));
     t.x = x;
     t.y = y;
     t.xUnit = xUnit;
@@ -503,7 +510,7 @@ function writeShared(channel: Channel): void {
             else {
                 const unit = units[prop] || defaultUnit(prop);
                 if (supportsTypedUnits() && isTypedOMProperty(prop)) {
-                    const u = unit || 'number';
+                    const u = typedUnit(unit);
                     let unitValue = state.units.get(prop);
                     if (!unitValue || unitValue.unit !== u) state.units.set(prop, (unitValue = new CSSUnitValue(v, u)));
                     else unitValue.value = v;

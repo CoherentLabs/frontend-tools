@@ -3,7 +3,7 @@ import type { AnimationParams, EasingParam, JSAnimation } from 'animejs';
 import { normalizeTrack } from './define';
 import { resolveEase } from './easing';
 import type { AnimationDef, KeyframeValue, SlotEntryObject } from './types';
-import { defaultUnit, isToken, parseNumeric, toDegrees, type NumericValue } from './values';
+import { isToken, parseNumeric, toDegrees, type NumericValue } from './values';
 import type { Channel } from './write-layer/channel';
 
 /**
@@ -37,7 +37,8 @@ function warnOnce(message: string): void {
 /** Puts a keyframe value into the channel's form: a number in the track's unit, or a string. */
 export function toChannelValue(prop: string, raw: KeyframeValue | NumericValue, channel: Channel): number | string {
     if (typeof raw === 'object') {
-        if (!(prop in channel.units)) channel.units[prop] = raw.unit || defaultUnit(prop);
+        // No unit (an idle element's neutral value): a later keyframe, else the default, decides.
+        if (raw.unit && !(prop in channel.units)) channel.units[prop] = raw.unit;
         return raw.num;
     }
     if (isToken(raw)) warnOnce(`Token ${raw} reached the runtime; resolve tokens before passing motion data to the runtime.`);
@@ -105,15 +106,20 @@ export function buildAnimation(def: AnimationDef, entry: SlotEntryObject, channe
         }
         if (!segments.length) segments.push({ to: start, duration: def.duration * scale, ease: defaultEase });
 
-        // The wait before the first keyframe (its `at` plus the entry's delay) is a segment that holds
-        // the start value, not a tween delay: while the first tween waits out a delay, anime.js already
-        // shows the start of the next one (with `y: ['0px', '-20px', '0px']` and a stagger, the
-        // elements still waiting jumped to -20px).
-        const wait = first.at * scale + delay;
+        // The wait before the first keyframe is a segment that holds the start value, not a tween
+        // delay: while the first tween waits out a delay, anime.js already shows the start of the
+        // next one (with `y: ['0px', '-20px', '0px']` and a stagger, the elements still waiting
+        // jumped to -20px). The entry's delay (and stagger offset) is not in it: see below.
+        const wait = first.at * scale;
         if (wait > 0) segments.unshift({ to: start, duration: wait, ease: 'linear' });
         segments[0].from = start;
         params[prop] = segments;
     }
+
+    // Every track's first tween gets the delay, so anime.js takes it out as one wait before the
+    // first loop, not in every loop (staggered loops drifted apart by their offsets). It doesn't
+    // count in `seek()`: callers that seek add it back (seekAnimation's `delay`).
+    if (delay > 0) params.delay = delay;
 
     const repeat = entry.repeat ?? def.repeat ?? 0;
     params.loop = repeat === 'infinite' ? true : repeat;
@@ -143,4 +149,16 @@ export function createAnimation(values: Channel['values'], params: AnimationPara
     const anim = animate(values, params);
     Object.assign(values, first);
     return anim;
+}
+
+/**
+ * Seeks an animation, also backwards. With `composition: 'none'` anime.js doesn't link the keyframes
+ * of a track, so on a backward seek a later keyframe that has started still renders, and writes its
+ * own start value over the earlier one's (pop seeked 150 then 25 showed scale 1.5, not 1.125).
+ * Seeking to 0 first resets every keyframe; the forward seek then renders them in order.
+ * `delay` is the animation's start delay: `t` counts from before it, as a playing animation does.
+ */
+export function seekAnimation(anim: JSAnimation, t: number, muteCallbacks = false, delay = 0): void {
+    if (t - delay < anim.currentTime) anim.seek(0, true);
+    anim.seek(t - delay, muteCallbacks);
 }

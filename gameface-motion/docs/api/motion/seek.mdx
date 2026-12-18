@@ -36,4 +36,5 @@ slider.addEventListener('input', () => {
 - The values stay on the element after seeking. Call
   [clearMotion](/gameface-motion/api/motion/clear-motion/) to remove them.
 - Seeking another animation on the same element replaces the previous preview.
+- Seeking an animation to its end doesn't call its `onEnd` listeners: only a play that ends does.
 - For a timeline you already hold, `timeline.seek(ms)` does the same.

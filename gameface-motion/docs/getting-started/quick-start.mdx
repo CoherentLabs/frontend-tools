@@ -145,7 +145,8 @@ console about mistakes that would otherwise fail silently, such as a misspelled 
 
 Try each animation of the library on the button below. `pulse` keeps going until you press **Stop**,
 and the text on the right shows what the promise of `play` resolved to: `true` when the animation
-reached its end, `false` when something stopped or replaced it.
+reached its end, `false` when something stopped or replaced it. `pulse` repeats forever, so it
+never reaches its end: its promise resolves only when you stop it, and always to `false`.
 
 <MotionPreview demo="library" />
 
@@ -234,8 +235,8 @@ sequence:
 ```ts
 const intro = motion.createTimeline()
     .add(title, 'slide-up')                                     // starts at 0
-    .add(buttonList, 'slide-up', { at: '-=150', stagger: 40 })  // starts 150 ms before the title's animation ends
-    .add(footer, 'fade-in', { at: '+=100' });                   // starts 100 ms after the first button's slide-up ends
+    .add(buttonList, 'slide-up', { at: '-=150', stagger: 40, hold: 'both' })  // starts 150 ms before the title's animation ends
+    .add(footer, 'fade-in', { at: '+=100', hold: 'both' });                   // starts 100 ms after the first button's slide-up ends
 
 await intro.play();
 ```
@@ -255,8 +256,8 @@ const PauseMenu = () => {
     onMount(() => {
         motion.createTimeline()
             .add(title, 'slide-up')                                     // starts at 0
-            .add(buttonList, 'slide-up', { at: '-=150', stagger: 40 })  // starts 150 ms before the title's animation ends
-            .add(footer, 'fade-in', { at: '+=100' })                    // starts 100 ms after the first button's slide-up ends
+            .add(buttonList, 'slide-up', { at: '-=150', stagger: 40, hold: 'both' })  // starts 150 ms before the title's animation ends
+            .add(footer, 'fade-in', { at: '+=100', hold: 'both' })                    // starts 100 ms after the first button's slide-up ends
             .play();
     });
 

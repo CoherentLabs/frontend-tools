@@ -12,8 +12,11 @@ export type ElementId = string;
  */
 export type PropName = 'x' | 'y' | 'rotate' | 'scale' | 'scaleX' | 'scaleY' | 'opacity' | (string & {});
 
-/** A value with its unit (`"20px"`, `"2vh"`, `"12deg"`), a plain number, or a colour / filter string. */
-export type KeyframeValue = string | number;
+/**
+ * A value with its unit (`"20px"`, `"2vh"`, `"12deg"`), a plain number, or a colour / filter string.
+ * `string & {}` keeps literals next to it (`'current'`) in the editor's suggestions.
+ */
+export type KeyframeValue = number | (string & {});
 
 /** One keyframe of a track. */
 export interface Keyframe {
@@ -139,8 +142,8 @@ export interface StateGroupMotion {
     ease?: string;
     /** Per-pair overrides, keyed `"From>To"`. */
     pairs?: Record<string, { duration?: number; ease?: string }>;
-    /** element id → property → state name → value */
-    values: Record<ElementId, Record<PropName, Record<string, KeyframeValue>>>;
+    /** element id → property → state name → value. List only the properties the group changes. */
+    values: Record<ElementId, Partial<Record<PropName, Record<string, KeyframeValue>>>>;
     onChange?: StateChangeEntry[];
 }
 

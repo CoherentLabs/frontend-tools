@@ -48,7 +48,9 @@ Pauses the timeline where it is. Call `play()` to resume.
 timeline.reverse(): void
 ```
 
-Plays the timeline backwards from where it is now.
+Plays the timeline backwards from where it is now. A timeline that isn't playing plays backwards
+from its end. When it gets back to its start, the elements are free again, the promise of `play()`
+resolves `false` and `onEnd` listeners are not called. Call `play()` to turn it forward again.
 
 ## stop()
 
