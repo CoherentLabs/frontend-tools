@@ -2,6 +2,17 @@ import * as child_process from 'node:child_process';
 import * as path from 'node:path';
 import { detect } from 'detect-port';
 
+/**
+ * The Player's page size and tools panel, from the config's `player` option. By default the page
+ * is 1280x720 with the tools panel off on every Gameface version. Without these the 3.x and 4.x
+ * Players open with their tools panel docked, and the page gets whatever size the window had
+ * last time, so positions in tests change from one machine to the next.
+ */
+function playerSizeArgs(): string[] {
+    const { width = 1280, height = 720, showTools = false } = global.config.player ?? {};
+    return [`--enable-gui=${showTools}`, `--width=${width}`, `--height=${height}`];
+}
+
 export class GamefacePlayer {
     public player: child_process.ChildProcess | null = null;
     public debuggingPort: number;
@@ -27,7 +38,7 @@ export class GamefacePlayer {
         return new Promise((resolve, reject) => {
             const playerProcess = child_process.spawn(
                 global.config.gamefacePath!,
-                [`--url=${path.join(__dirname, '..', 'index.html').replace(/\\/g, '/')}`, `--debugger-port=${this.debuggingPort}`]
+                [`--url=${path.join(__dirname, '..', 'index.html').replace(/\\/g, '/')}`, `--debugger-port=${this.debuggingPort}`, ...playerSizeArgs()]
             );
 
             // The Player writes its log to stdout and stderr. Nothing else reads them, so they are

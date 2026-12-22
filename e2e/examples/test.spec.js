@@ -2,6 +2,17 @@ const assert = require('assert');
 
 const PORT = process.env.PORT || 54321;
 
+/**
+ * The text that key events for `text` give with `key` held. From Gameface 4.0 key events act like a
+ * keyboard's, so Shift capitalises what it types (Shift+e is "E"), as in a browser. Older versions
+ * give the characters as sent.
+ */
+async function typedWith(text, key) {
+    if (key !== 'shiftKey') return text;
+    const agent = await gf.executeScript(() => navigator.userAgent);
+    return Number(/Cohtml\/(\d+)/i.exec(agent)?.[1] ?? 0) >= 4 ? text.toUpperCase() : text;
+}
+
 describe('Test script', function () {
     it('Should navigate to the test page', async () => {
         // Replace with your html file path that you want to test. The path should be absolute or relative to the passed gameface path.
@@ -403,7 +414,7 @@ describe('Test key events', function () {
             for (let i = 0; i < typeMessage.length; i++) {
                 await el.keyDown(typeMessage[i], { [key]: true });
             }
-            assert.equal(await el.text(), `Test message`);
+            assert.equal(await el.text(), await typedWith(typeMessage, key));
             await el.keyDown(gf.KEYS.BACKSPACE, void 0, typeMessage.length);
             assert.equal(await el.text(), ``);
         });
@@ -434,7 +445,7 @@ describe('Test document key events', function () {
                 await gf.keyDown(typeMessage[i], { [key]: true });
             }
             const el = (await gf.get(`#test-element`));
-            assert.equal(await el.text(), `Test message`);
+            assert.equal(await el.text(), await typedWith(typeMessage, key));
             await gf.keyDown(gf.KEYS.BACKSPACE, void 0, typeMessage.length);
             assert.equal(await el.text(), ``);
         });
@@ -446,7 +457,7 @@ describe('Test document key events', function () {
                 await gf.keyUp(typeMessage[i], { [key]: true });
             }
             const el = (await gf.get(`#test-element-2`));
-            assert.equal(await el.text(), `Test message`);
+            assert.equal(await el.text(), await typedWith(typeMessage, key));
             await gf.keyUp(gf.KEYS.BACKSPACE, void 0, typeMessage.length);
             assert.equal(await el.text(), ``);
         });

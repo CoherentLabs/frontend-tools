@@ -9,6 +9,12 @@
     >
     <title>Document</title>
     <style>
+        /* Gameface's default before 4.0.1, which made it content-box. The expected positions in
+           test.spec.js assume it, so it is set here for every version. */
+        * {
+            box-sizing: border-box;
+        }
+
         body {
             background-color: #f0f0f0;
             color: #333;

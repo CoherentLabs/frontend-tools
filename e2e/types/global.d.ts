@@ -48,6 +48,19 @@ export interface GamefaceE2EConfig {
      * If true, the test run stops immediately after a test fails.
      */
     bail?: boolean;
+
+    /**
+     * The Player's page size and whether its tools panel is shown.
+     * The default is a 1280x720 page with the tools panel off, on every Gameface version.
+     */
+    player?: {
+        /** The page width in pixels. Default 1280. */
+        width?: number;
+        /** The page height in pixels. Default 720. */
+        height?: number;
+        /** Shows the Player's tools panel next to the page (Gameface 3.0 and newer). Default false. */
+        showTools?: boolean;
+    };
 }
 
 export { };

@@ -14,6 +14,7 @@ declare global {
         gamefacePath?: string;
         specTimeout?: number;
         bail?: boolean;
+        player?: { width?: number; height?: number; showTools?: boolean };
     };
 
     interface Window {

@@ -4,7 +4,15 @@ title: Changelog
 
 import { Badge } from '@astrojs/starlight/components'
 
-## 2.3.1 :badge[Latest]{variant="note"}
+## 2.3.2 :badge[Latest]{variant="note"}
+
+Fixes needed to run tests on Gameface 3.x and 4.x Players.
+
+<Badge text="Change" variant="caution" size="small" /> The Player now starts with a 1280x720 page and its tools panel off, on every Gameface version. The 3.x and 4.x Players used to open with their tools panel docked, and the page got whatever size the window had last time, so positions in tests changed between machines. Set the size or show the tools panel with the [`player`](/e2e/api/gameface-e2e-config/) config option.
+
+<Badge text="Fix" variant="danger" size="small" /> On Gameface 4.0 and newer, `keyDown`, `keyUp` and `keyPress` with a character now send the key that types it on a US keyboard, with Shift for capitals and symbols. Gameface 4.0 reads key codes as keys, so "e" arrived as numpad 5. This means a capital or symbol also has `shiftKey` set on 4.0; pass `"s"` rather than `"S"` for Ctrl+S.
+
+## 2.3.1
 
 Fixes needed to run tests on Gameface 4.0.0 and newer.
 
