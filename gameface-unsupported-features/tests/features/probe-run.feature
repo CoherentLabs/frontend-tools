@@ -9,11 +9,11 @@ Feature: Probing what a Gameface version supports
     And results/css, results/js and results/html list entries for that version
 
   @manual
-  Scenario: A probe stage that fails writes no results
+  Scenario: A probe stage that fails leaves the last complete results as they were
     Given a probe stage fails, for example a probe page times out
     When the probe run ends
     Then the run fails and names the failed stages
-    And no CSS, JS or HTML results are written
+    And results/css, js, html, selectors, functions and meta.json are unchanged
 
   @manual
   Scenario: Results from another Gameface version are not mixed in

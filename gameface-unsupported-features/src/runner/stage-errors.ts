@@ -20,6 +20,12 @@ export function stageFailed(stage: string, error: unknown): void {
     console.error(`${message} — the run will write no results.`);
 }
 
+/** afterEach hook: a test that failed is a failed stage, so the run writes nothing. */
+export function recordFailedTest(this: Mocha.Context): void {
+    const test = this.currentTest;
+    if (test?.state === 'failed') stageFailed(test.title, test.err ?? 'the test failed');
+}
+
 export function assertNoStageErrors(): void {
     if (errors.length === 0) return;
     throw new Error(

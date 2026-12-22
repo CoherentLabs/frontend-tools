@@ -330,9 +330,9 @@ export class GamefaceCommands extends GamefaceCommandsBase {
         await waitDevtoolsEvent('DOM.documentUpdated', async () => {
             await this.sendCommand('Page.navigate', { url });
         });
-        // Gameface sends no Page.loadEventFired event, and DOM.documentUpdated arrives before the
-        // new page's scripts have run, so wait until the document has finished loading.
-        await this.waitForLoad();
+        // Gameface sends no Page.loadEventFired event, and DOM.documentUpdated can arrive before the
+        // new page has been parsed and its scripts have run (Gameface 2.3), so wait for that.
+        await this.waitForParsed();
 
         const { root: { nodeId } } = await this.sendCommand('DOM.getDocument');
         this.rootNodeId = nodeId;
@@ -355,21 +355,26 @@ export class GamefaceCommands extends GamefaceCommandsBase {
     }
 
     /**
-     * Waits until the current document has finished loading (document.readyState is "complete").
-     * @param timeout How long to wait, in milliseconds.
+     * Waits until the current document has been parsed and its scripts have run
+     * (document.readyState is no longer "loading"). Images and fonts may still be loading.
+     * @param timeout How long to wait, in milliseconds. Shorter than a test's default timeout,
+     * so a page that never finishes fails here, with its own error.
      */
-    private async waitForLoad(timeout: number = 30000): Promise<void> {
+    private async waitForParsed(timeout: number = 8000): Promise<void> {
         const start = Date.now();
+        let lastError: unknown;
         while (Date.now() - start < timeout) {
             try {
-                const ready = await this.executeScript(() => document.readyState);
-                if (ready === 'complete') return;
-            } catch {
+                const state = await this.executeScript(() => document.readyState);
+                if (state !== 'loading') return;
+            } catch (error) {
                 // The old document's context can go away while it is replaced; ask again.
+                lastError = error;
             }
             await new Promise((resolve) => setTimeout(resolve, 20));
         }
-        throw new Error(`The page didn't finish loading within ${timeout} ms.`);
+        const cause = lastError ? ` The last error was: ${lastError instanceof Error ? lastError.message : lastError}` : '';
+        throw new Error(`The page was still loading after ${timeout} ms.${cause}`);
     }
 
     /**

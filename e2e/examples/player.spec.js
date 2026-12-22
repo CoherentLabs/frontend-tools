@@ -9,7 +9,7 @@ describe('Player', function () {
         assert.equal(await gf.executeScript(() => 1 + 1), 2);
     });
 
-    it('navigate resolves once the page has loaded and its scripts have run', async () => {
+    it('navigate resolves once the page has been parsed and its scripts have run', async () => {
         await gf.navigate(`http://localhost:${PORT}/slow-stylesheet.html`);
         assert.equal(await gf.executeScript(() => window.__setUpDone === true), true);
     });

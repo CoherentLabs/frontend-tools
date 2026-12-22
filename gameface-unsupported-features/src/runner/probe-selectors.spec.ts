@@ -11,7 +11,8 @@
  *   3. Reads cssRules.length for each selector style block (probe B)
  *   4. Sleeps to let Gameface flush its async log, then after() parses and writes:
  *      - results/intermediate/selector-data.json  (raw data for probe-runner)
- *      - results/selectors/*.json                 (browsable output right away)
+ *      probe-runner.spec.js writes results/selectors/ with the other surfaces, so a run
+ *      that fails later leaves the last complete results as they were.
  */
 
 import * as fs from 'node:fs';
@@ -22,11 +23,10 @@ import type { SelectorEntry } from '../static/selector-list';
 import { getBcdCssSelectors } from '../static/bcd-source';
 
 import { parseLogSync, findActiveLogPath } from '../log/log-parser';
-import { reconcile, partitionBySurface } from '../merge/reconciler';
-import { canonicalizeCatalogRows, writeJsonFile } from '../write/catalog-writer';
+import { writeJsonFile } from '../write/catalog-writer';
 
 import type { CssSelectorResults } from '../probes/css-probe';
-import { assertNoStageErrors, stageFailed } from './stage-errors';
+import { assertNoStageErrors, recordFailedTest, stageFailed } from './stage-errors';
 
 // ── Configuration ─────────────────────────────────────────────────────────────
 
@@ -146,6 +146,8 @@ function readSelectorRuleCounts(count: number): number[] {
 // ── Spec ──────────────────────────────────────────────────────────────────────
 
 describe('Gameface Selector Probe', function () {
+    afterEach(recordFailedTest);
+
     this.timeout(120_000);
 
     before(async function () {
@@ -234,37 +236,11 @@ describe('Gameface Selector Probe', function () {
             stageFailed('css-selector-probe', `log not found at "${logPath}"`);
         }
 
-        // Reconcile selectors in isolation (no other surfaces needed).
-        const emptyDtsParsed = { interfaces: {}, globals: [], cssStyleDeclarationProps: [], cohProperties: [] };
-        const { supported, partial, unsupported, summary } = reconcile({
-            dtsParsed: emptyDtsParsed,
-            jsResults: {},
-            cssPropertyResults: {},
-            cssSelectorResults,
-            htmlConstructorResults: {},
-            htmlFingerprintResults: {},
-            inputTypeResults: {},
-            logResults,
-            cssSelectorLogResults: logResults,
-            cssTestedValues: {},
-            cssValueReadbackResults: {},
-        });
-
-        const partitioned = partitionBySurface({ supported, partial, unsupported, summary });
-
         assertNoStageErrors();
         const write = (filePath: string, data: unknown): void => {
             writeJsonFile(filePath, data);
             console.log(`[writer] Wrote ${filePath}`);
         };
-
-        const selDir = path.join(OUTPUT_DIR, 'selectors');
-        fs.mkdirSync(selDir, { recursive: true });
-        const sel = partitioned.selectors;
-        write(path.join(selDir, 'supported.json'), canonicalizeCatalogRows(sel.supported));
-        write(path.join(selDir, 'partial.json'), canonicalizeCatalogRows(sel.partial));
-        write(path.join(selDir, 'unsupported.json'), canonicalizeCatalogRows(sel.unsupported));
-        write(path.join(selDir, 'summary.json'), sel.summary);
 
         // Write intermediate data for probe-runner.spec.js to consume.
         fs.mkdirSync(INTERMEDIATE_DIR, { recursive: true });

@@ -83,7 +83,7 @@ import type {
     InputTypeResults,
 } from '../probes/html-probe';
 import type { DtsParsed } from '../static/dts-parser';
-import { assertNoStageErrors, stageFailed } from './stage-errors';
+import { assertNoStageErrors, recordFailedTest, stageFailed } from './stage-errors';
 
 // ── Configuration ─────────────────────────────────────────────────────────────
 
@@ -478,6 +478,11 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
 // ── Spec ──────────────────────────────────────────────────────────────────────
 
 describe('Gameface Feature Inventory', function () {
+    afterEach(recordFailedTest);
+
+    // Mocha skips the tests when before() fails but still runs after(), so after() checks this.
+    let setUpDone = false;
+
     this.timeout(120_000);
 
     // ── Setup ────────────────────────────────────────────────────────────────
@@ -743,6 +748,7 @@ describe('Gameface Feature Inventory', function () {
             'main probe page navigate',
         );
         console.log('[before] Main probe page ready.');
+        setUpDone = true;
     });
 
     // ── JS surface ───────────────────────────────────────────────────────────
@@ -885,6 +891,8 @@ describe('Gameface Feature Inventory', function () {
     // ── Teardown: merge + write ──────────────────────────────────────────────
 
     after(async function () {
+        if (!setUpDone) stageFailed('before', "the probe set-up didn't finish (its error is above)");
+
         const logPath = resolveLogPath();
 
         // Parse the CSS sheet probe's warnings now (deferred from before() to

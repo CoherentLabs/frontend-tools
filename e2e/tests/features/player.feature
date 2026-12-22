@@ -6,7 +6,7 @@ Feature: Running tests in the Gameface Player
     When the test navigates to it and runs a script
     Then the script returns its result
 
-  Scenario: navigate resolves once the page has loaded and its scripts have run
+  Scenario: navigate resolves once the page has been parsed and its scripts have run
     Given a page whose stylesheet takes the Player a while to parse, followed by a script
     When the test navigates to it
     Then the script has already run when navigate resolves
