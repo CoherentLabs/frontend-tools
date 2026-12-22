@@ -1,13 +1,13 @@
 import WebSocket from 'ws';
 import axios from 'axios';
 import { retryIfFails } from './utils';
-
-/** DevTools polls, RETRY_INTERVAL (100 ms) apart: 30 s. */
-const DEBUGGER_START_RETRIES = 300;
 import { gamefaceCommands } from './commands/commands';
 import { player, killPlayer } from './player';
 import * as path from 'path';
 import Mocha from 'mocha';
+
+/** DevTools polls, RETRY_INTERVAL (100 ms) apart: 30 s. */
+const DEBUGGER_START_RETRIES = 300;
 
 const SPEC_TIMEOUT = 10000;
 ``
