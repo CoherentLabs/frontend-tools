@@ -10,3 +10,15 @@ Feature: Running tests in the Gameface Player
     Given a page whose stylesheet takes the Player a while to parse, followed by a script
     When the test navigates to it
     Then the script has already run when navigate resolves
+
+  @COH-23863
+  Scenario: The page is 1280x720 on every Gameface version
+    Given a Gameface Player whose tools panel and saved window size would shrink the page
+    When the tests start the Player
+    Then the page is 1280 by 720
+
+  @COH-23863
+  Scenario: Each typed character reaches the page as that character
+    Given a page that records the key of each keydown
+    When the test presses "e", "E", "5" and "."
+    Then the page records "eE5."

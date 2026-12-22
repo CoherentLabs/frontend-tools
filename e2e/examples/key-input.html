@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+</head>
+<body>
+    <div id="keys"></div>
+    <script>
+        // Records the key of every keydown, in order.
+        document.addEventListener('keydown', (event) => {
+            document.getElementById('keys').textContent += event.key;
+        });
+    </script>
+</body>
+</html>

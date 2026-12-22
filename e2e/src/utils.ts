@@ -42,6 +42,27 @@ export class Utils {
     }
 
     /**
+     * The Windows virtual-key code of a character on a US keyboard, and whether Shift is held to
+     * type it: "e" is 69, "E" is Shift+69, "!" is Shift+49. Undefined for a character no key types.
+     */
+    public virtualKey(char: string): { code: number, shift: boolean } | undefined {
+        if (/^[a-z]$/.test(char)) return { code: char.toUpperCase().charCodeAt(0), shift: false };
+        if (/^[A-Z]$/.test(char)) return { code: char.charCodeAt(0), shift: true };
+        if (/^[0-9]$/.test(char)) return { code: char.charCodeAt(0), shift: false };
+        if (char === ' ') return { code: 32, shift: false };
+        const shiftedDigits = ')!@#$%^&*(';
+        if (shiftedDigits.includes(char)) return { code: 48 + shiftedDigits.indexOf(char), shift: true };
+        const oem: Record<string, [number, boolean]> = {
+            ';': [186, false], ':': [186, true], '=': [187, false], '+': [187, true], ',': [188, false], '<': [188, true],
+            '-': [189, false], '_': [189, true], '.': [190, false], '>': [190, true], '/': [191, false], '?': [191, true],
+            '`': [192, false], '~': [192, true], '[': [219, false], '{': [219, true], '\\': [220, false], '|': [220, true],
+            ']': [221, false], '}': [221, true], "'": [222, false], '"': [222, true],
+        };
+        const k = oem[char];
+        return k ? { code: k[0], shift: k[1] } : undefined;
+    }
+
+    /**
      * Determines which modifier key is pressed based on the provided options object.
      */
     public getPressedKey(options?: KeyOptions): number {
@@ -140,4 +161,7 @@ export class Utils {
 }
 
 export const utils = new Utils();
-export const { retryIfFails, sleep, getPressedKey, KEYS, GAMEPAD_BUTTONS } = utils;
+export const { retryIfFails, sleep, getPressedKey, virtualKey, KEYS, GAMEPAD_BUTTONS } = utils;
+
+/** The modifiers bit of Shift in a DevTools key event (Alt 1, Ctrl 2, Meta 4, Shift 8). */
+export const SHIFT_MODIFIER = 8;

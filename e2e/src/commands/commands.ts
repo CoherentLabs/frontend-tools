@@ -1,4 +1,4 @@
-import { retryIfFails, getPressedKey, sleep, KeyOptions } from "../utils";
+import { retryIfFails, getPressedKey, virtualKey, SHIFT_MODIFIER, sleep, KeyOptions } from "../utils";
 import { DOMElement, DOMElements } from "./dom-element";
 import { eventEmitter, waitDevtoolsEvent } from "../event-emitter";
 import * as path from 'path';
@@ -577,6 +577,17 @@ export class GamefaceCommands extends GamefaceCommandsBase {
         });
     }
 
+    private virtualKeyCodes?: Promise<boolean>;
+
+    /** Whether the Player's Gameface reads key codes as virtual-key codes (4.0 and newer). Read
+     *  once from the user agent, "Cohtml/4.0.1.1 (Windows; Native) …". */
+    private usesVirtualKeyCodes(): Promise<boolean> {
+        this.virtualKeyCodes ??= this.executeScript(() => navigator.userAgent)
+            .then((agent: string) => Number(/Cohtml\/(\d+)/i.exec(agent)?.[1] ?? 0) >= 4)
+            .catch(() => false);
+        return this.virtualKeyCodes;
+    }
+
     /**
      * Dispatches a key event to the input system.
      *
@@ -596,8 +607,18 @@ export class GamefaceCommands extends GamefaceCommandsBase {
             return;
         }
 
-        const modifiers = getPressedKey(options);
-        const keyCode = typeof key === 'number' ? key : key.charCodeAt(0);
+        let modifiers = getPressedKey(options);
+        let keyCode = typeof key === 'number' ? key : key.charCodeAt(0);
+        // From Gameface 4.0 a key event's code is a Windows virtual-key code, as from a keyboard:
+        // 101 ("e") is numpad 5 there. So a character is sent as the key that types it, with Shift
+        // for capitals and symbols. Older versions read the code as the character itself.
+        if (typeof key === 'string' && type !== 'char' && await this.usesVirtualKeyCodes()) {
+            const vk = virtualKey(key);
+            if (vk) {
+                keyCode = vk.code;
+                if (vk.shift) modifiers |= SHIFT_MODIFIER;
+            }
+        }
         const params: any = {
             type,
             modifiers,

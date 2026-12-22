@@ -1,6 +1,6 @@
 {
   "name": "gameface-e2e",
-  "version": "2.3.1",
+  "version": "2.3.2",
   "scripts": {
     "build": "tsc && vite build",
     "run-test": "node ./scripts/test.js --port=54321",

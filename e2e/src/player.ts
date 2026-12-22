@@ -27,7 +27,7 @@ export class GamefacePlayer {
         return new Promise((resolve, reject) => {
             const playerProcess = child_process.spawn(
                 global.config.gamefacePath!,
-                [`--url=${path.join(__dirname, '..', 'index.html').replace(/\\/g, '/')}`, `--debugger-port=${this.debuggingPort}`]
+                [`--url=${path.join(__dirname, '..', 'index.html').replace(/\\/g, '/')}`, `--debugger-port=${this.debuggingPort}`, '--enable-gui=false', '--width=1280', '--height=720']
             );
 
             // The Player writes its log to stdout and stderr. Nothing else reads them, so they are
