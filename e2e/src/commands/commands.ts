@@ -320,6 +320,24 @@ export class GamefaceCommands extends GamefaceCommandsBase {
      * @param url The URL to navigate to.
      * @returns A promise that resolves when the navigation is complete and the document root node ID is retrieved.
      */
+    /**
+     * Waits until the current document has finished loading (document.readyState is "complete").
+     * @param timeout How long to wait, in milliseconds.
+     */
+    async waitForLoad(timeout: number = 30000): Promise<void> {
+        const start = Date.now();
+        while (Date.now() - start < timeout) {
+            try {
+                const ready = await this.executeScript(() => document.readyState);
+                if (ready === 'complete') return;
+            } catch {
+                // The old document's context can go away while it is replaced; ask again.
+            }
+            await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        throw new Error(`The page didn't finish loading within ${timeout} ms.`);
+    }
+
     async navigate(url: string): Promise<void> {
         global.log.debug(`\n[GamefaceCommands] Navigating to new page with url - ${url}`);
 
@@ -330,7 +348,9 @@ export class GamefaceCommands extends GamefaceCommandsBase {
         await waitDevtoolsEvent('DOM.documentUpdated', async () => {
             await this.sendCommand('Page.navigate', { url });
         });
-        await this.sendCommand('Page.loadEventFired');
+        // Gameface sends no Page.loadEventFired event, and DOM.documentUpdated arrives before the
+        // new page's scripts have run, so wait until the document has finished loading.
+        await this.waitForLoad();
 
         const { root: { nodeId } } = await this.sendCommand('DOM.getDocument');
         this.rootNodeId = nodeId;

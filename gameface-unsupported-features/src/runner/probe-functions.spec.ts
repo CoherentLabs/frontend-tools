@@ -22,6 +22,7 @@ import type { CssFunctionEntry } from '../static/css-functions';
 import { parseLogSync, findActiveLogPath } from '../log/log-parser';
 import { reconcile, partitionBySurface } from '../merge/reconciler';
 import { canonicalizeCatalogRows, writeJsonFile } from '../write/catalog-writer';
+import { assertNoStageErrors, stageFailed } from './stage-errors';
 
 // ── Configuration ─────────────────────────────────────────────────────────────
 
@@ -115,7 +116,7 @@ describe('Gameface CSS Function Probe', function () {
     it('CSS functions: function probe page (parse-time log capture)', async function () {
         const gf = (global as any).gf;
         if (!gf) {
-            console.warn('[css-function-probe] gf global not available — skipping.');
+            stageFailed('css-function-probe', 'gf global not available');
             return;
         }
 
@@ -133,7 +134,7 @@ describe('Gameface CSS Function Probe', function () {
             await withTimeout(gf.navigate(cssFunctionPage), 30_000, 'css-function-probe navigate');
             console.log('[css-function-probe] Navigation complete (log warnings collected in after()).');
         } catch (e) {
-            console.error(`[css-function-probe] FAILED (function results may be incomplete): ${e}`);
+            stageFailed('css-function-probe', e);
         }
 
         // Give Gameface time to flush its async log writes before after() parses the log.
@@ -153,7 +154,7 @@ describe('Gameface CSS Function Probe', function () {
                 `${logResults.unsupportedCalcExpressions.size} unsupported calc expressions.`,
             );
         } else {
-            console.warn(`[css-function-probe] Log not found at "${logPath}".`);
+            stageFailed('css-function-probe', `log not found at "${logPath}"`);
         }
 
         // Reconcile functions in isolation.
@@ -173,6 +174,7 @@ describe('Gameface CSS Function Probe', function () {
 
         const partitioned = partitionBySurface({ supported, partial, unsupported, summary });
 
+        assertNoStageErrors();
         const write = (filePath: string, data: unknown): void => {
             writeJsonFile(filePath, data);
             console.log(`[writer] Wrote ${filePath}`);
@@ -193,6 +195,7 @@ describe('Gameface CSS Function Probe', function () {
                 [...logResults.propertiesWithInvalidValues.entries()].map(([k, v]) => [k, [...v]]),
             ),
             unsupportedCalcExpressions: [...logResults.unsupportedCalcExpressions],
+            engineVersion: logResults.engineVersion,
         };
         write(FUNCTION_INTERMEDIATE_PATH, intermediate);
     });

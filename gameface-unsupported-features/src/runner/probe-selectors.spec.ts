@@ -26,6 +26,7 @@ import { reconcile, partitionBySurface } from '../merge/reconciler';
 import { canonicalizeCatalogRows, writeJsonFile } from '../write/catalog-writer';
 
 import type { CssSelectorResults } from '../probes/css-probe';
+import { assertNoStageErrors, stageFailed } from './stage-errors';
 
 // ── Configuration ─────────────────────────────────────────────────────────────
 
@@ -195,7 +196,7 @@ describe('Gameface Selector Probe', function () {
             const notApplied = Object.values(cssSelectorResults).filter((r) => r.status === 'probe-b-failed').length;
             console.log(`[css-selector-probe] Complete — ${supported} supported, ${notApplied} not-applied.`);
         } catch (e) {
-            console.error(`[css-selector-probe] FAILED: ${e}`);
+            stageFailed('css-selector-probe', e);
         }
     });
 
@@ -230,7 +231,7 @@ describe('Gameface Selector Probe', function () {
                     `(${[...logResults.unsupportedAtRules].map((n) => '@' + n).join(', ') || 'none'}).`,
             );
         } else {
-            console.warn(`[css-selector-probe] Log not found at "${logPath}".`);
+            stageFailed('css-selector-probe', `log not found at "${logPath}"`);
         }
 
         // Reconcile selectors in isolation (no other surfaces needed).
@@ -251,6 +252,7 @@ describe('Gameface Selector Probe', function () {
 
         const partitioned = partitionBySurface({ supported, partial, unsupported, summary });
 
+        assertNoStageErrors();
         const write = (filePath: string, data: unknown): void => {
             writeJsonFile(filePath, data);
             console.log(`[writer] Wrote ${filePath}`);
@@ -271,6 +273,7 @@ describe('Gameface Selector Probe', function () {
             unsupportedPseudoClasses: [...logResults.unsupportedPseudoClasses],
             unsupportedPseudoElements: [...logResults.unsupportedPseudoElements],
             unsupportedAtRules: [...logResults.unsupportedAtRules],
+            engineVersion: logResults.engineVersion,
         };
         write(SELECTOR_INTERMEDIATE_PATH, intermediate);
     });

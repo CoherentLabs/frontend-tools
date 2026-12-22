@@ -1,6 +1,9 @@
 import WebSocket from 'ws';
 import axios from 'axios';
 import { retryIfFails } from './utils';
+
+/** DevTools polls, RETRY_INTERVAL (100 ms) apart: 30 s. */
+const DEBUGGER_START_RETRIES = 300;
 import { gamefaceCommands } from './commands/commands';
 import { player, killPlayer } from './player';
 import * as path from 'path';
@@ -36,12 +39,14 @@ export class WSServer {
     async getWebSocketDebuggerUrl(): Promise<string> {
         global.log.debug(`Establishing connection with the Gameface DevTools server on port ${this.debuggingPort}.`);
         try {
+            // A cold start (the first run after the Player's DLLs were copied, or a busy machine)
+            // can take a few seconds before DevTools listens, so this waits up to 30 s.
             return await retryIfFails(async () => {
                 const response = await axios.get(`http://localhost:${this.debuggingPort}/json`);
                 const devTools = response.data[0];
                 this.wsServerUrl = devTools.webSocketDebuggerUrl;
                 return this.wsServerUrl;
-            });
+            }, DEBUGGER_START_RETRIES);
         } catch (error) {
             global.log.error(`Error fetching WebSocket Debugger URL\n${error}`, {
                 code: "INTERNAL_ERROR_WEBSOCKET_URL",
