@@ -4,7 +4,17 @@
 
 Source: https://frontend-tools.coherent-labs.com/e2e/changelog/
 
-## 2.3.0 Latest
+## 2.3.1 Latest
+
+Fixes needed to run tests on Gameface 4.0.0 and newer.
+
+Fix The Player’s console output is now read while tests run. Gameface 4.0 writes more log output than earlier versions, and once the unread output filled up the Player stopped answering, so tests hung on their next command.
+
+Fix `gf.navigate` now waits until the new page has been parsed and its scripts have run (`document.readyState` is no longer `loading`) before it resolves. Before, it could resolve while the page was still loading, on Gameface 2.3 for example.
+
+Fix The Player now gets up to 30 seconds to open its debugger port, instead of 1 second.
+
+## 2.3.0
 
 Feature Introduced new drag methods for enhanced drag-and-drop testing capabilities.
 

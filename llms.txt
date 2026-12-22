@@ -224,7 +224,7 @@ as sections tagged with their page URL, is in [llms-full.txt](https://frontend-t
 ## Optional
 
 - [Changelog](https://frontend-tools.coherent-labs.com/create-gameface-app/changelog/index.html.md): Fix Remove the `src/recipes` directory from Projects scaffolded from the `gameface-ui` template.
-- [Changelog](https://frontend-tools.coherent-labs.com/e2e/changelog/index.html.md): Feature Introduced new drag methods for enhanced drag-and-drop testing capabilities.
+- [Changelog](https://frontend-tools.coherent-labs.com/e2e/changelog/index.html.md): Fixes needed to run tests on Gameface 4.0.0 and newer.
 - [Changelog](https://frontend-tools.coherent-labs.com/eslint-plugin-gameface/changelog/index.html.md): Fix Fixed declarations inside SCSS suffix selectors (`&-option`, `&__item`, `&--active`) not being linted in `.scss` files.
 - [Changelog](https://frontend-tools.coherent-labs.com/gameface-cli/changelog/index.html.md): Feature `track` records components that are already in a project but were never registered under `gameface-ui-components`, so `status` and `update` can see them.
 - [Changelog](https://frontend-tools.coherent-labs.com/gameface-vite-plugin/changelog/index.html.md): Fix Resolved an issue where inline SVG elements with dynamic children in SolidJS caused runtime errors or silent build failures in production.

@@ -2894,7 +2894,7 @@ describe('Test script', function () {
 Navigates to the specified URL.
 
 - **`url`**: The URL to navigate to.
-- Returns a promise that resolves when the navigation is complete.
+- Returns a promise that resolves when the new page has been parsed and its scripts have run (its `document.readyState` is no longer `loading`). Images and fonts may still be loading. A page still loading after 8 seconds rejects the promise.
 
 The `url` argument can receive either local or remote URLs. If you want to navigate to a local file, you can use the `gf.navigate` method with a file path. The file path could be either absolute or relative to the Player directory specified via `gamefacePath` command argument. For example, if you want to navigate to a local HTML file, you can use the following code:
 
@@ -3010,8 +3010,20 @@ describe('Test script', function () {
 ```
 
 ---
+[SOURCE: https://frontend-tools.coherent-labs.com/e2e/changelog/#231]
+## Changelog: 2.3.1 Latest
+
+Fixes needed to run tests on Gameface 4.0.0 and newer.
+
+Fix The Player’s console output is now read while tests run. Gameface 4.0 writes more log output than earlier versions, and once the unread output filled up the Player stopped answering, so tests hung on their next command.
+
+Fix `gf.navigate` now waits until the new page has been parsed and its scripts have run (`document.readyState` is no longer `loading`) before it resolves. Before, it could resolve while the page was still loading, on Gameface 2.3 for example.
+
+Fix The Player now gets up to 30 seconds to open its debugger port, instead of 1 second.
+
+---
 [SOURCE: https://frontend-tools.coherent-labs.com/e2e/changelog/#230]
-## Changelog: 2.3.0 Latest
+## Changelog: 2.3.0
 
 Feature Introduced new drag methods for enhanced drag-and-drop testing capabilities.
 
