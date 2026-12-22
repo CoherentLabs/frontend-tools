@@ -22,3 +22,9 @@ Feature: Running tests in the Gameface Player
     Given a page that records the key of each keydown
     When the test presses "e", "E", "5" and "."
     Then the page records "eE5."
+
+  @COH-23863 @manual
+  Scenario: A suite sets the Player's page size in its config
+    Given a config whose player option sets the page to 1024 by 600
+    When the tests start the Player
+    Then the page is 1024 by 600

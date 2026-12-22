@@ -40,6 +40,7 @@ class GamefaceE2E extends Command {
     private gamefacePath?: string;
     private specTimeout?: number;
     private bail?: boolean;
+    private player?: { width?: number; height?: number; showTools?: boolean };
 
     setConfig(flags: { [key: string]: any }) {
         global.config = {};
@@ -54,6 +55,7 @@ class GamefaceE2E extends Command {
             this.gamefacePath = config.gamefacePath;
             this.specTimeout = config.specTimeout;
             this.bail = config.bail;
+            this.player = config.player;
         } else {
             this.warn(`Unable to find config file with path: ${configPath}. Please make sure this file exists!`);
         }
@@ -85,6 +87,7 @@ class GamefaceE2E extends Command {
 
         global.config.gamefacePath = flags.gamefacePath || this.gamefacePath;
         global.config.bail = flags.bail || this.bail;
+        global.config.player = this.player;
     }
 
     async catch(error: any) {

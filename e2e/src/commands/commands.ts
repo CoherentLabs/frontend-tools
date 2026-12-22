@@ -584,7 +584,11 @@ export class GamefaceCommands extends GamefaceCommandsBase {
     private usesVirtualKeyCodes(): Promise<boolean> {
         this.virtualKeyCodes ??= this.executeScript(() => navigator.userAgent)
             .then((agent: string) => Number(/Cohtml\/(\d+)/i.exec(agent)?.[1] ?? 0) >= 4)
-            .catch(() => false);
+            .catch(() => {
+                // Not cached: the page may have been navigating. The next key event asks again.
+                this.virtualKeyCodes = undefined;
+                return false;
+            });
         return this.virtualKeyCodes;
     }
 
@@ -612,11 +616,15 @@ export class GamefaceCommands extends GamefaceCommandsBase {
         // From Gameface 4.0 a key event's code is a Windows virtual-key code, as from a keyboard:
         // 101 ("e") is numpad 5 there. So a character is sent as the key that types it, with Shift
         // for capitals and symbols. Older versions read the code as the character itself.
+        // Shift is added to any other modifier asked for, so Ctrl+"S" is Ctrl+Shift+S there; pass
+        // "s" for Ctrl+S.
         if (typeof key === 'string' && type !== 'char' && await this.usesVirtualKeyCodes()) {
             const vk = virtualKey(key);
             if (vk) {
                 keyCode = vk.code;
                 if (vk.shift) modifiers |= SHIFT_MODIFIER;
+            } else {
+                global.log.warn(`No key on a US keyboard types "${key}", so it is sent as character code ${keyCode}. Gameface 4.0 reads that code as a virtual key.`);
             }
         }
         const params: any = {
