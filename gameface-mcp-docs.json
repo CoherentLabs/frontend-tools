@@ -1,9 +1,9 @@
 {
   "format": 1,
-  "version": "bdd3298f0cf9",
-  "updated": "2026-12-22T14:11:26.172Z",
+  "version": "a074e9056154",
+  "updated": "2026-12-22T16:58:42.652Z",
   "pages": 196,
-  "bytes": 348924,
-  "sha256": "bdd3298f0cf9fa595ad84c0dbe3ef0b68463ee92943773f7c85de0b31f704dbe",
+  "bytes": 350451,
+  "sha256": "a074e90561545d19082025b1b51019de84c373b6d29a5e34b8364806abf26951",
   "file": "llms-full.txt"
 }

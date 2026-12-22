@@ -13,6 +13,7 @@ Property | Type | Description
 **tests** | **String** | Specifies the path to your test `.spec.js` files.
 **specTimeout** | **Number** | Sets the timeout for tests in spec files. The default is 10 seconds. Use this property to increase the timeout if needed.
 **bail** | **Boolean** | Enables bailing on the first failure.
+**player** | **Object** | The Player’s page size and tools panel: `width` (default 1280), `height` (default 720) and `showTools` (default `false`, Gameface 3.0 and newer).
 
 ## Example
 
@@ -23,7 +24,8 @@ module.exports = {
     gamefacePath: "C:/Gameface/Player/Player.exe",
     tests: "examples/**/*.spec.js",
     specTimeout: 20000,
-    bail: true
+    bail: true,
+    player: { width: 1920, height: 1080 }
 }
 ```
 

@@ -1116,6 +1116,8 @@ Simulates a key down event for the specified key on the element.
 - **`count`**: **`(Default = 0)`** The number of times to repeat the key down event.
 - Returns a promise that resolves when the key down is complete.
 
+On Gameface 4.0 and newer, a character is sent as the key that types it on a US keyboard, so a capital letter or a symbol such as `!` is sent with Shift, along with any other modifier given. Pass `'s'` rather than `'S'` for Ctrl+S.
+
 ---
 [SOURCE: https://frontend-tools.coherent-labs.com/e2e/api/domelement/interactions/keydown/#usage]
 ## element.keyDown: Usage
@@ -1712,6 +1714,7 @@ Property | Type | Description
 **tests** | **String** | Specifies the path to your test `.spec.js` files.
 **specTimeout** | **Number** | Sets the timeout for tests in spec files. The default is 10 seconds. Use this property to increase the timeout if needed.
 **bail** | **Boolean** | Enables bailing on the first failure.
+**player** | **Object** | The Player’s page size and tools panel: `width` (default 1280), `height` (default 720) and `showTools` (default `false`, Gameface 3.0 and newer).
 
 ---
 [SOURCE: https://frontend-tools.coherent-labs.com/e2e/api/gameface-e2e-config/#example]
@@ -1724,7 +1727,8 @@ module.exports = {
     gamefacePath: "C:/Gameface/Player/Player.exe",
     tests: "examples/**/*.spec.js",
     specTimeout: 20000,
-    bail: true
+    bail: true,
+    player: { width: 1920, height: 1080 }
 }
 ```
 
@@ -2684,6 +2688,8 @@ Simulates a key down event for the specified key on the document.
 - **`count`**: **`(Default = 0)`** The number of times to repeat the key down event.
 - Returns a promise that resolves when the key down is complete.
 
+On Gameface 4.0 and newer, a character is sent as the key that types it on a US keyboard, so a capital letter or a symbol such as `!` is sent with Shift, along with any other modifier given. Pass `'s'` rather than `'S'` for Ctrl+S.
+
 ---
 [SOURCE: https://frontend-tools.coherent-labs.com/e2e/api/gf/interactions/keydown/#usage]
 ## gf.keyDown: Usage
@@ -3010,8 +3016,18 @@ describe('Test script', function () {
 ```
 
 ---
+[SOURCE: https://frontend-tools.coherent-labs.com/e2e/changelog/#232]
+## Changelog: 2.3.2 Latest
+
+Fixes needed to run tests on Gameface 3.x and 4.x Players.
+
+Change The Player now starts with a 1280x720 page and its tools panel off, on every Gameface version. The 3.x and 4.x Players used to open with their tools panel docked, and the page got whatever size the window had last time, so positions in tests changed between machines. Set the size or show the tools panel with the `player` config option.
+
+Fix On Gameface 4.0 and newer, `keyDown`, `keyUp` and `keyPress` with a character now send the key that types it on a US keyboard, with Shift for capitals and symbols. Gameface 4.0 reads key codes as keys, so “e” arrived as numpad 5. This means a capital or symbol also has `shiftKey` set on 4.0; pass `"s"` rather than `"S"` for Ctrl+S.
+
+---
 [SOURCE: https://frontend-tools.coherent-labs.com/e2e/changelog/#231]
-## Changelog: 2.3.1 Latest
+## Changelog: 2.3.1
 
 Fixes needed to run tests on Gameface 4.0.0 and newer.
 
