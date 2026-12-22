@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Log output</title>
+</head>
+<body>
+    <div id="status">loading</div>
+    <script>
+        // Each declaration of a property Gameface doesn't support adds a line to the Player's log,
+        // which the Player also writes to its console output: about 300 KB here.
+        const rules = [];
+        for (let i = 0; i < 5000; i++) rules.push(`.rule-${i} { accent-color: auto; }`);
+        const style = document.createElement('style');
+        style.textContent = rules.join('\n');
+        document.head.appendChild(style);
+        for (let i = 0; i < 2000; i++) console.log(`log line ${i} `.padEnd(100, '.'));
+        document.getElementById('status').textContent = 'done';
+    </script>
+</body>
+</html>

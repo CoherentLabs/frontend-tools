@@ -8,8 +8,9 @@
  *
  * Run order (see package.json "probe" script):
  *   1. probe-selectors.spec.js  → results/selectors/ + intermediate/selector-data.json
- *   2. probe-runner.spec.js     → results/css/, js/, html/  (loads selector + function intermediates)
- *   3. probe-functions.spec.js  → results/functions/ + intermediate/function-data.json
+ *   2. probe-functions.spec.js  → results/functions/ + intermediate/function-data.json
+ *   3. probe-runner.spec.js     → results/css/, js/, html/  (loads selector + function intermediates,
+ *                                 which must be from the same engine version)
  *
  * Execution order within this spec:
  *   before()  – static analysis + navigate to probe pages
@@ -82,6 +83,7 @@ import type {
     InputTypeResults,
 } from '../probes/html-probe';
 import type { DtsParsed } from '../static/dts-parser';
+import { assertNoStageErrors, recordFailedTest, stageFailed } from './stage-errors';
 
 // ── Configuration ─────────────────────────────────────────────────────────────
 
@@ -163,6 +165,16 @@ let cssTestedValues: Record<string, string[]> = {};
 let cssValueReadbackResults: Record<string, string[]> = {};
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+
+/**
+ * The selector and function phases run in Players of their own before this
+ * one; their intermediate data must come from the same engine version.
+ */
+function checkIntermediateVersion(stage: string, raw: { engineVersion?: string | null }, engineVersion: string | null): void {
+    if (!raw.engineVersion || raw.engineVersion !== engineVersion) {
+        throw new Error(`${stage} is from Gameface ${raw.engineVersion ?? 'an unknown version'}, this run is ${engineVersion ?? 'an unknown version'}`);
+    }
+}
 
 async function runProbe<T>(fn: (...args: any[]) => T, ...args: any[]): Promise<T> {
     return (global as any).gf.executeScript(fn, ...args);
@@ -466,6 +478,11 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
 // ── Spec ──────────────────────────────────────────────────────────────────────
 
 describe('Gameface Feature Inventory', function () {
+    afterEach(recordFailedTest);
+
+    // Mocha skips the tests when before() fails but still runs after(), so after() checks this.
+    let setUpDone = false;
+
     this.timeout(120_000);
 
     // ── Setup ────────────────────────────────────────────────────────────────
@@ -610,8 +627,10 @@ describe('Gameface Feature Inventory', function () {
                 );
                 cssStyleObjectKeys = new Set(keys.map((k) => k.toLowerCase()));
                 console.log(`[css-property-probe] Read ${cssStyleObjectKeys.size} style-object property names (pre-computed).`);
+                // The page's script lists them while it loads: none means it didn't run.
+                if (cssStyleObjectKeys.size === 0) stageFailed('css-style-keys read', 'the probe page listed no style properties');
             } catch (e) {
-                console.warn(`[css-property-probe] Style key read failed (continuing with empty set): ${e}`);
+                stageFailed('css-style-keys read', e);
             }
 
             // ── Value readback (focused property list) ────────────────────────
@@ -660,7 +679,7 @@ describe('Gameface Feature Inventory', function () {
                         Object.assign(cssValueReadbackResults, batchResult);
                         batchesDone++;
                     } catch (e) {
-                        console.warn(`[css-value-readback-probe] ${batchLabel} failed — skipping remaining: ${e}`);
+                        stageFailed(batchLabel, e);
                         break;
                     }
                 }
@@ -672,7 +691,7 @@ describe('Gameface Feature Inventory', function () {
                 }
             }
         } catch (e) {
-            console.error(`[css-sheet-probe] FAILED (results will be incomplete): ${e}`);
+            stageFailed('css-sheet-probe', e);
             // cssSheetLogResults stays undefined; reconciler treats it as "no override".
         }
 
@@ -715,7 +734,7 @@ describe('Gameface Feature Inventory', function () {
                 `[html-constructor-probe] ${Object.keys(htmlConstructorResults).length}/${allTags.length} tags classified: ${JSON.stringify(tiers)}`,
             );
         } catch (e) {
-            console.error(`[html-constructor-probe] FAILED (results will be incomplete): ${e}`);
+            stageFailed('html-constructor-probe', e);
         }
 
         // ── Navigate to the main probe page ───────────────────────────────────
@@ -729,6 +748,7 @@ describe('Gameface Feature Inventory', function () {
             'main probe page navigate',
         );
         console.log('[before] Main probe page ready.');
+        setUpDone = true;
     });
 
     // ── JS surface ───────────────────────────────────────────────────────────
@@ -871,6 +891,8 @@ describe('Gameface Feature Inventory', function () {
     // ── Teardown: merge + write ──────────────────────────────────────────────
 
     after(async function () {
+        if (!setUpDone) stageFailed('before', "the probe set-up didn't finish (its error is above)");
+
         const logPath = resolveLogPath();
 
         // Parse the CSS sheet probe's warnings now (deferred from before() to
@@ -883,7 +905,7 @@ describe('Gameface Feature Inventory', function () {
                 `${cssSheetLogResults.propertiesWithInvalidValues.size} with rejected values.`,
             );
         } catch (e) {
-            console.warn(`[css-sheet-probe] Deferred parse failed: ${e}`);
+            stageFailed('css-sheet-probe log parse', e);
         }
 
         // Build cssPropertyResults from the recognition set + sheet log.
@@ -914,7 +936,7 @@ describe('Gameface Feature Inventory', function () {
                 `[log-parser] Found ${logResults.propertiesWithInvalidValues.size} properties with invalid values.`,
             );
         } else {
-            console.warn(`[log-parser] CohtmlApplication.log not found at ${logPath || '(no path configured)'}.`);
+            stageFailed('log-parser', `CohtmlApplication.log not found at ${logPath || '(no path configured)'}`);
         }
 
         // ── Load selector intermediate data from probe-selectors.spec.js ─────
@@ -923,6 +945,7 @@ describe('Gameface Feature Inventory', function () {
         const selectorIntermediatePath = path.resolve(OUTPUT_DIR, 'intermediate', 'selector-data.json');
         try {
             const raw = JSON.parse(fs.readFileSync(selectorIntermediatePath, 'utf-8'));
+            checkIntermediateVersion('selector-intermediate', raw, logResults.engineVersion);
             cssSelectorResults = raw.cssSelectorResults ?? {};
             cssSelectorLogResults = {
                 propertiesWithInvalidValues: new Map(),
@@ -943,13 +966,14 @@ describe('Gameface Feature Inventory', function () {
                 `${cssSelectorLogResults.unsupportedAtRules.size} unsupported at-rules.`,
             );
         } catch (e) {
-            console.warn(`[selector-intermediate] Could not load "${selectorIntermediatePath}": ${e}`);
+            stageFailed('selector-intermediate', `couldn't load "${selectorIntermediatePath}": ${e}`);
         }
 
         // ── Load function intermediate data from probe-functions.spec.js ─────
         const functionIntermediatePath = path.resolve(OUTPUT_DIR, 'intermediate', 'function-data.json');
         try {
             const raw = JSON.parse(fs.readFileSync(functionIntermediatePath, 'utf-8'));
+            checkIntermediateVersion('function-intermediate', raw, logResults.engineVersion);
             for (const [prop, values] of Object.entries(raw.propertiesWithInvalidValues ?? {})) {
                 const set = logResults.propertiesWithInvalidValues.get(prop) ?? new Set<string>();
                 for (const v of values as string[]) set.add(v);
@@ -962,10 +986,10 @@ describe('Gameface Feature Inventory', function () {
                 `[function-intermediate] Loaded ${Object.keys(raw.propertiesWithInvalidValues ?? {}).length} ` +
                 `properties with rejected function values.`,
             );
-        } catch {
-            console.warn(
-                `[function-intermediate] "${functionIntermediatePath}" not found — ` +
-                `run probe-functions.spec.js after this spec to populate function results.`,
+        } catch (e) {
+            stageFailed(
+                'function-intermediate',
+                `couldn't load "${functionIntermediatePath}" (probe-functions.spec.js runs before this spec): ${e}`,
             );
         }
 
@@ -994,6 +1018,7 @@ describe('Gameface Feature Inventory', function () {
         // Resolve the engine version BEFORE writing anything: an unversioned
         // catalog can't be safely merged into gameface-features/versions/ later,
         // so fail loudly here rather than silently writing unattributed results.
+        assertNoStageErrors();
         const engineVersion = resolveEngineVersion(logResults.engineVersion);
         console.log(`[engine-version] Probing Gameface ${engineVersion}.`);
 

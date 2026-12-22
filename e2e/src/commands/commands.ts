@@ -330,7 +330,9 @@ export class GamefaceCommands extends GamefaceCommandsBase {
         await waitDevtoolsEvent('DOM.documentUpdated', async () => {
             await this.sendCommand('Page.navigate', { url });
         });
-        await this.sendCommand('Page.loadEventFired');
+        // Gameface sends no Page.loadEventFired event, and DOM.documentUpdated can arrive before the
+        // new page has been parsed and its scripts have run (Gameface 2.3), so wait for that.
+        await this.waitForParsed();
 
         const { root: { nodeId } } = await this.sendCommand('DOM.getDocument');
         this.rootNodeId = nodeId;
@@ -351,6 +353,30 @@ export class GamefaceCommands extends GamefaceCommandsBase {
             };
         });
     }
+
+    /**
+     * Waits until the current document has been parsed and its scripts have run
+     * (document.readyState is no longer "loading"). Images and fonts may still be loading.
+     * @param timeout How long to wait, in milliseconds. Shorter than a test's default timeout,
+     * so a page that never finishes fails here, with its own error.
+     */
+    private async waitForParsed(timeout: number = 8000): Promise<void> {
+        const start = Date.now();
+        let lastError: unknown;
+        while (Date.now() - start < timeout) {
+            try {
+                const state = await this.executeScript(() => document.readyState);
+                if (state !== 'loading') return;
+            } catch (error) {
+                // The old document's context can go away while it is replaced; ask again.
+                lastError = error;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        const cause = lastError ? ` The last error was: ${lastError instanceof Error ? lastError.message : lastError}` : '';
+        throw new Error(`The page was still loading after ${timeout} ms.${cause}`);
+    }
+
     /**
      * Checks if the element matching the given selector is hidden.
      *

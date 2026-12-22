@@ -19,7 +19,7 @@ module.exports = {
     /**
      * Main probe spec (CSS properties, JS, HTML).
      * Selectors run via gameface-e2e-config-selectors.js (first).
-     * Functions run via gameface-e2e-config-functions.js (last).
+     * Functions run via gameface-e2e-config-functions.js (second); this spec runs last.
      */
     tests: "dist/runner/probe-runner.spec.js",
 

@@ -1,8 +1,8 @@
 /**
  * Gameface CSS Function Probe — standalone spec.
  *
- * Run LAST (after probe-runner.spec.js) so that if Gameface stalls on any
- * function value, the property / JS / HTML surfaces are already captured.
+ * Runs second, after probe-selectors.spec.js and before probe-runner.spec.js, which reads
+ * the data this spec leaves in results/intermediate/.
  *
  * This spec:
  *   1. Generates css-function-probe.html
@@ -10,7 +10,8 @@
  *      unsupported values
  *   3. Sleeps to let Gameface flush its async log, then after() parses and writes:
  *      - results/intermediate/function-data.json  (raw data for probe-runner)
- *      - results/functions/*.json                 (browsable output right away)
+ *      probe-runner.spec.js writes results/functions/ with the other surfaces, so a run
+ *      that fails later leaves the last complete results as they were.
  */
 
 import * as fs from 'node:fs';
@@ -20,8 +21,8 @@ import { CSS_FUNCTIONS } from '../static/css-functions';
 import type { CssFunctionEntry } from '../static/css-functions';
 
 import { parseLogSync, findActiveLogPath } from '../log/log-parser';
-import { reconcile, partitionBySurface } from '../merge/reconciler';
-import { canonicalizeCatalogRows, writeJsonFile } from '../write/catalog-writer';
+import { writeJsonFile } from '../write/catalog-writer';
+import { assertNoStageErrors, recordFailedTest, stageFailed } from './stage-errors';
 
 // ── Configuration ─────────────────────────────────────────────────────────────
 
@@ -110,12 +111,14 @@ ${rules.join('\n')}
 // ── Spec ──────────────────────────────────────────────────────────────────────
 
 describe('Gameface CSS Function Probe', function () {
+    afterEach(recordFailedTest);
+
     this.timeout(120_000);
 
     it('CSS functions: function probe page (parse-time log capture)', async function () {
         const gf = (global as any).gf;
         if (!gf) {
-            console.warn('[css-function-probe] gf global not available — skipping.');
+            stageFailed('css-function-probe', 'gf global not available');
             return;
         }
 
@@ -133,7 +136,7 @@ describe('Gameface CSS Function Probe', function () {
             await withTimeout(gf.navigate(cssFunctionPage), 30_000, 'css-function-probe navigate');
             console.log('[css-function-probe] Navigation complete (log warnings collected in after()).');
         } catch (e) {
-            console.error(`[css-function-probe] FAILED (function results may be incomplete): ${e}`);
+            stageFailed('css-function-probe', e);
         }
 
         // Give Gameface time to flush its async log writes before after() parses the log.
@@ -153,38 +156,14 @@ describe('Gameface CSS Function Probe', function () {
                 `${logResults.unsupportedCalcExpressions.size} unsupported calc expressions.`,
             );
         } else {
-            console.warn(`[css-function-probe] Log not found at "${logPath}".`);
+            stageFailed('css-function-probe', `log not found at "${logPath}"`);
         }
 
-        // Reconcile functions in isolation.
-        const emptyDtsParsed = { interfaces: {}, globals: [], cssStyleDeclarationProps: [], cohProperties: [] };
-        const { supported, partial, unsupported, summary } = reconcile({
-            dtsParsed: emptyDtsParsed,
-            jsResults: {},
-            cssPropertyResults: {},
-            cssSelectorResults: {},
-            htmlConstructorResults: {},
-            htmlFingerprintResults: {},
-            inputTypeResults: {},
-            logResults,
-            cssTestedValues: {},
-            cssValueReadbackResults: {},
-        });
-
-        const partitioned = partitionBySurface({ supported, partial, unsupported, summary });
-
+        assertNoStageErrors();
         const write = (filePath: string, data: unknown): void => {
             writeJsonFile(filePath, data);
             console.log(`[writer] Wrote ${filePath}`);
         };
-
-        const fnDir = path.join(OUTPUT_DIR, 'functions');
-        fs.mkdirSync(fnDir, { recursive: true });
-        const fn = partitioned.functions;
-        write(path.join(fnDir, 'supported.json'), canonicalizeCatalogRows(fn.supported));
-        write(path.join(fnDir, 'partial.json'), canonicalizeCatalogRows(fn.partial));
-        write(path.join(fnDir, 'unsupported.json'), canonicalizeCatalogRows(fn.unsupported));
-        write(path.join(fnDir, 'summary.json'), fn.summary);
 
         // Write intermediate data for probe-runner.spec.js.
         fs.mkdirSync(INTERMEDIATE_DIR, { recursive: true });
@@ -193,6 +172,7 @@ describe('Gameface CSS Function Probe', function () {
                 [...logResults.propertiesWithInvalidValues.entries()].map(([k, v]) => [k, [...v]]),
             ),
             unsupportedCalcExpressions: [...logResults.unsupportedCalcExpressions],
+            engineVersion: logResults.engineVersion,
         };
         write(FUNCTION_INTERMEDIATE_PATH, intermediate);
     });

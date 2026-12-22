@@ -30,6 +30,12 @@ export class GamefacePlayer {
                 [`--url=${path.join(__dirname, '..', 'index.html').replace(/\\/g, '/')}`, `--debugger-port=${this.debuggingPort}`]
             );
 
+            // The Player writes its log to stdout and stderr. Nothing else reads them, so they are
+            // drained here: once a pipe's buffer is full the Player blocks on its next write and
+            // stops answering DevTools (Gameface 4.0 writes ~86 KB for a page with many CSS warnings).
+            playerProcess.stdout?.on('data', () => {});
+            playerProcess.stderr?.on('data', () => {});
+
             playerProcess.on('spawn', () => {
                 this.player = playerProcess;
                 global.log.debug(`Player has been spawned.`);
