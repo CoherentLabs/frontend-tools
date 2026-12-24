@@ -1,0 +1,31 @@
+---
+title: Types
+sidebar:
+    order: 5
+---
+
+All types are exported for TypeScript users:
+
+```ts
+import type { Motion, MotionData, Library } from 'gameface-motion';
+```
+
+These are the ones you will meet most often:
+
+| Type | What it is |
+|---|---|
+| `Library` | What [defineLibrary](/gameface-motion/api/functions/define-library/) returns and `animations.json` contains: `{ schemaVersion: 1, animations }`. `schemaVersion` is optional, and missing means `1`. |
+| `AnimationInput` | One animation written in code, where tracks may use the shorthand. |
+| `AnimationDef` | One animation in the full format, as [expandAnimation](/gameface-motion/api/functions/expand-animation/) returns it. |
+| `MotionData` | The motion data of a screen, as [defineMotionData](/gameface-motion/api/functions/define-motion-data/) returns it: `elements`, `base`, `states` and `timelines`. |
+| `LibraryJson`, `MotionDataJson` | The type TypeScript gives a library or motion data imported from a JSON file. It reads `"schemaVersion": 1` as a `number` and `"hold": "before"` as a `string`, so the import doesn't match `Library` or `MotionData`. `createMotion` accepts these looser types too. |
+| `MotionOptions` | The options of [createMotion](/gameface-motion/api/create-motion/#options). |
+| `Motion` | The motion instance [createMotion](/gameface-motion/api/create-motion/) returns. |
+| `PlayEntry` | What [play](/gameface-motion/api/motion/play/) takes: a library name, a name with changes, an inline animation, a timeline or a prop. |
+| `SlotEntry` | What a slot in the motion data holds: the same as `PlayEntry`, without inline animations. |
+| `SlotName` | `'show' \| 'hide' \| 'loop' \| 'create' \| 'destroy' \| 'timeline'`. |
+| `Timeline` | A [timeline](/gameface-motion/api/timeline/) you can play, pause and scrub. |
+| `TimelineBuilder` | A timeline built in code, from [createTimeline](/gameface-motion/api/motion/create-timeline/). |
+| `TimelineAddOptions` | The options of `TimelineBuilder.add()`. |
+| `AnimateOptions` | The options of [animate](/gameface-motion/api/motion/animate/#options). |
+| `AnimateHandle` | What `animate` returns. |

@@ -1,0 +1,91 @@
+---
+title: Overview
+sidebar:
+    order: 1
+---
+
+import { Summary } from 'coherent-docs-theme/components';
+import MotionBanner from '@components/MotionBanner.astro';
+
+<MotionBanner />
+
+<Summary>
+`gameface-motion` is an animation library for game UIs built with Gameface. Instead of writing CSS
+keyframes or moving elements frame by frame in JavaScript, you describe each animation as a small
+piece of data (which properties change, to which values, and when), and the library plays it on
+your elements. It covers the animations a game menu or HUD needs: panels that slide in and out,
+buttons that pulse, health bars that shake on damage, and longer sequences that move several
+elements in a set order.
+</Summary>
+
+## A first look
+
+Here is a complete example. It defines one animation called `slide-up`, which moves an element
+20 pixels up into place while it fades in, and then plays it on a panel:
+
+```ts
+import { createMotion, defineLibrary } from 'gameface-motion';
+
+const library = defineLibrary({
+    'slide-up': { duration: 300, ease: 'outQuad', tracks: { y: ['20px', '0px'], opacity: [0, 1] } },
+});
+
+const motion = createMotion({ root: document.body, library });
+await motion.play(panel, 'slide-up');
+```
+
+The animation is plain data: a duration, an easing curve and the values each property passes
+through. Because it is data, you can keep it in code as above, or store your animations in JSON
+files and import them. Both ways produce exactly the same objects, so you can start in code and
+move the animations into files later without changing how they play.
+
+## What you can build with it
+
+**Animations on any property.** You can animate an element's position, rotation, scale and
+opacity, as well as colours, filters and any other CSS property. Each animation can have several
+steps (keyframes) with a different easing curve for each step, can repeat, and can play back and
+forth.
+
+**Animations tied to what happens to an element.** You can attach animations to the moments when
+an element is shown or hidden, created or removed, and to your own game events such as
+`onDamage`. Your code then only says "show the pause menu" or "the player took damage", and the
+right animations play on the right elements.
+
+**Sequences across a screen.** A timeline places several animations on several elements in time:
+the title comes in first, the buttons follow one after another, and the footer fades in last. You
+can play, pause, reverse and scrub a timeline.
+
+**Transitions between states.** When a component has states, such as the tabs of a settings menu,
+the library can smoothly animate the values that differ between the old state and the new one.
+
+**Quick one-off effects.** For a coin that flies to the counter or a value that flashes, the
+`animate()` function plays an animation in a single call, with nothing to set up first.
+
+## Knowing when an animation has finished
+
+Every call that plays something returns a promise, and that promise tells you how the animation
+ended. It resolves to `true` when the animation ran all the way to its end, and to `false` when
+something interrupted it, for example because the player reopened a menu while it was still closing.
+This matters more than it seems: it lets you remove an element only after its exit animation has
+really finished, so nothing disappears halfway through an animation.
+
+## Why it is fast in Gameface
+
+Game UIs often animate dozens or hundreds of elements at once, so the library is built to do as
+little work per frame as possible. The timing is handled by [anime.js](https://animejs.com/), and
+the values are written to the elements through the CSS Typed OM, which is the cheapest way to
+change styles in Gameface. Elements that play the same animation at the same time share the work
+of calculating its values, and each element is written at most once per frame, however many
+animations affect it. [Under the hood](/gameface-motion/concepts/under-the-hood/) explains this in more
+detail.
+
+## Where to go next
+
+- [Installation](/gameface-motion/getting-started/installation/) shows how to add the library to
+  your project.
+- [Getting to know Gameface Motion](/gameface-motion/getting-started/getting-to-know/) explains
+  the parts of the library and when you need each of them.
+- [Quick start](/gameface-motion/getting-started/quick-start/) builds a small pause menu step by
+  step, from a single animation to show and hide animations and a timeline.
+- [Writing animations](/gameface-motion/concepts/animations/) explains the animation format in
+  detail.

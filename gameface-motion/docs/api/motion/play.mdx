@@ -1,0 +1,70 @@
+---
+title: 'motion.play()'
+sidebar:
+    label: 'play()'
+    order: 1
+---
+
+```ts
+motion.play(el: HTMLElement | HTMLElement[], entry: PlayEntry | PlayEntry[]): Promise<boolean>
+```
+
+Plays an animation on one or more elements. This is the method you use most when you play
+animations from code.
+
+## Parameters
+
+| Parameter | Type | Description |
+|---|---|---|
+| `el` | `HTMLElement \| HTMLElement[]` | The element to animate, or a list of elements. With a list, all of them play the same animation at the same time. |
+| `entry` | `PlayEntry \| PlayEntry[]` | What to play. See the table below. With a list, all the entries play together. |
+
+`entry` can be any of these:
+
+| Entry | Example | Plays |
+|---|---|---|
+| A library name | `'pop'` | The animation with that name from the library. |
+| A name with changes | `{ animation: 'pop', duration: 500, delay: 100 }` | The same animation, with some settings changed for this play only: `duration`, `delay`, `ease`, `repeat` and `alternate`. |
+| An inline animation | `{ duration: 300, tracks: { opacity: [0, 1] } }` | An animation written right here, which doesn't need to be in the library. The [shorthand](/gameface-motion/concepts/animations/#the-shorthand) works. |
+| A timeline | `{ timeline: 'reward' }` | A timeline from the motion data. |
+| A component prop | `{ prop: 'enterAnimation' }` | Whatever the [props](/gameface-motion/api/create-motion/#options) option returns for that name. |
+
+## Returns
+
+A `Promise<boolean>` that resolves when everything has finished:
+
+- `true` when every animation ran to its end;
+- `false` when something interrupted it, for example [stop](/gameface-motion/api/motion/stop/),
+  [clearMotion](/gameface-motion/api/motion/clear-motion/), or the element being removed.
+
+An animation with `repeat: 'infinite'` never ends on its own, so its promise resolves only when it
+is stopped.
+
+## Example
+
+```ts
+const coin = document.querySelector<HTMLElement>('.coin')!;
+
+await motion.play(coin, 'pop');                                  // a library animation
+await motion.play(coin, { animation: 'pop', duration: 600 });    // the same, slower
+await motion.play(coin, { duration: 300, tracks: { rotate: ['0deg', '360deg'] } });   // inline
+
+// Two animations at once, on every coin:
+const coins = Array.from(document.querySelectorAll<HTMLElement>('.coin'));
+const completed = await motion.play(coins, ['pop', 'fade-in']);
+if (completed) showReward();
+```
+
+## Good to know
+
+- If two animations change the same property of an element, the one that started last wins.
+  Animations that change different properties run side by side.
+- Playing the same animation again on the same element starts it over.
+- An element that is part of a playing [timeline](/gameface-motion/api/timeline/) is skipped: the
+  timeline controls it until it ends. If every element is skipped, the promise resolves to `false`.
+- A name that isn't in the library is skipped with a warning in the console.
+
+## See also
+
+- [Playing from code](/gameface-motion/concepts/playing-from-code/)
+- [motion.animate()](/gameface-motion/api/motion/animate/) for an animation with its own controls
